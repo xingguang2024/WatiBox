@@ -1,3 +1,6 @@
+> 应用在 2026-12-05 改名为 **WatiBox**（原 Wati Inbox）。下面按时间记的历史条目保留原名，不改写。
+
+
 # MVP 范围：托盘 + Channel 入口 + Chat 对话框
 
 > 基于 [`PRD.md`](./PRD.md) 收敛。**只做 Hoy 的那一层壳**，不做主窗口、搜索、队列、Drop Folder。

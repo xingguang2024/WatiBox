@@ -1,8 +1,8 @@
-# Wati Inbox for Mac — 产品需求文档（PRD）
+# WatiBox for Mac — 产品需求文档（PRD）
 
 | 项 | 内容 |
 | --- | --- |
-| 产品名 | Wati Inbox（桌面端） |
+| 产品名 | WatiBox（桌面端） |
 | 代号 | `wati-desktop` / 仓库 `WatiInbox` |
 | 版本 | v0.1（评审稿） |
 | 日期 | 2026-12-04 |
@@ -38,9 +38,9 @@ Wati 的客服/销售坐席每天在 Team Inbox 里处理 60–150 个 WhatsApp 
 | 菜单栏头像条（Face Strip） | **Inbox Rail**：托盘常驻 + 弹层顶部的一排「此刻值得回」的会话头像 |
 | Drop（随手一扔） | **Sling**：拖文件/截图/语音/链接到会话，一次手势发出 |
 | 自动清理 + Keep | **收件箱卫生**：队列模式、解决即前进、置顶关注、本地缓存预算 |
-| Finder 虚拟卷 | **Drop Folder**：`~/WatiInbox/` 双向文件夹（文件进=消息出） |
+| Finder 虚拟卷 | **Drop Folder**：`~/WatiBox/` 双向文件夹（文件进=消息出） |
 
-一句话差异：**Hoy 是「小团队的轻协作」，Wati Inbox 是「专业坐席的轻前端」——数据仍然全部在 Wati 服务端，客户端只负责把那 3 秒的摩擦消掉。**
+一句话差异：**Hoy 是「小团队的轻协作」，WatiBox 是「专业坐席的轻前端」——数据仍然全部在 Wati 服务端，客户端只负责把那 3 秒的摩擦消掉。**
 
 ### 1.4 不做什么
 
@@ -122,7 +122,7 @@ Wati 的客服/销售坐席每天在 Team Inbox 里处理 60–150 个 WhatsApp 
 | M1 | 菜单栏常驻的头像条 | 托盘单入口 + 弹层顶部 Inbox Rail（≤6 个头像，按「需要我」排序） | 把「谁在等我」放到操作系统最上层，绕开窗口切换 |
 | M2 | Drop（一拖即发） | 拖文件/文本/链接到 Rail 头像或线程；拖入即上传、即发送 | 与 Web 端「附件三步走」相比是数量级差异 |
 | M3 | Keep + 自动清理 | 置顶（Pin）、关注（Watch）、我的队列；本地缓存 TTL 与磁盘预算 | 频道不清理，但**注意力**需要清理 |
-| M4 | Finder 双向文件夹 | `~/WatiInbox/<联系人>/`：拖进=发消息，收到=落文件，附 `Conversation.md` | 设计师/财务的既有工作流在 Finder 里 |
+| M4 | Finder 双向文件夹 | `~/WatiBox/<联系人>/`：拖进=发消息，收到=落文件，附 `Conversation.md` | 设计师/财务的既有工作流在 Finder 里 |
 
 ### 4.2 不迁移（以及与 Hoy 的本质差异）
 
@@ -145,7 +145,7 @@ Wati 的客服/销售坐席每天在 Team Inbox 里处理 60–150 个 WhatsApp 
 ### 5.1 五个表面
 
 ```
-Wati Inbox (macOS)
+WatiBox (macOS)
 ├── ① Tray（菜单栏常驻）
 │   ├── 图标 + 未读数字（1 个 status item）
 │   ├── 左键 → Popup；右键 → 原生菜单（队列/状态/静音/退出）
@@ -167,7 +167,7 @@ Wati Inbox (macOS)
 │   └── 图片/视频查看、键盘翻页、另存、复制、在 Finder 显示
 │
 └── ⑤ Drop Folder（Pro 级开关，默认开）
-    └── ~/WatiInbox/
+    └── ~/WatiBox/
         ├── outbox/<会话名>/   拖入即发送
         └── inbox/<会话名>/    收到的媒体 + Conversation.md
 ```
@@ -470,13 +470,13 @@ hidden ──(tray click / ⌥Space)──▶ list ──(click row / digit 1-6)
 ### FR-15 Drop Folder（文件系统双向流）【P2】
 
 **描述**
-- 首次开启时创建 `~/WatiInbox/`：
+- 首次开启时创建 `~/WatiBox/`：
   - `outbox/<会话显示名>/`：拖入文件 → 200ms 去抖后开始上传并发送（按扩展名推断类型），成功后文件移动到 `outbox/_sent/`；
   - `inbox/<会话显示名>/`：收到的媒体以 `YYYY-MM-DD_HHmm_<type>.<ext>` 落盘；
   - 每个会话目录有 `Conversation.md`（追加式：时间、发送方、文本/转写/文件名），只读生成；
   - `README.md` 说明规则与「删除文件夹≠删除会话」。
 - 冲突：同名文件自动加 ` (2)`；会话改名时目录跟随（避免重复）。
-- 安全：只写 `~/WatiInbox` 下；`.app`/`.command`/`.sh` 等可执行文件默认拒绝并提示。
+- 安全：只写 `~/WatiBox` 下；`.app`/`.command`/`.sh` 等可执行文件默认拒绝并提示。
 
 **AC**
 - [ ] 拖 2 个文件到 outbox → 3s 内出现在该会话（含上传进度）。
@@ -917,7 +917,7 @@ Rust 侧取联系人头像 64px 缩略图 → 去掉近灰/近白像素 → 取�
 | 00:14–17 | 右键：6 Emoji / Reply / Forward / Keep / Remind / Copy / Share / Delete | 右键原生菜单：反应 / 引用 / 转发 / 置顶 / 提醒 / 复制 / 另存 / 解决 | ✅（Delete 改为「关闭会话」，不删历史） |
 | 00:18–21 | GIF 右键多出 Save / Show in Finder；Keep 后出图钉 | 媒体菜单：另存 / 在 Finder 显示 / 加入 Drop Folder；「关注」出图钉 | ✅ |
 | 00:22–29 | 灯箱 + 队列视图 + 拖到桌面 | 灯箱 + `⌘S` / `⌘C`；**无拖出** | ⚠️ 拖出不可行 |
-| 00:30–33 | Finder 出现 Hoy 卷，文件夹是头像 | `~/WatiInbox/inbox/<会话>/`，目录图标可设（Finder 侧自定义图标） | ⚠️ 非真挂载 |
+| 00:30–33 | Finder 出现 Hoy 卷，文件夹是头像 | `~/WatiBox/inbox/<会话>/`，目录图标可设（Finder 侧自定义图标） | ⚠️ 非真挂载 |
 | 00:34–38 | 拖截图进文件夹 = 发消息，出现上传环 | 拖进 `outbox/<会话>/` = 发送；线程出现上传进度 | ✅（notify nshm） |
 | 00:39–42 | 文件夹内是原文件 + Conversation.md | 同左；`Conversation.md` 由本地事件渲染 | ✅ |
 

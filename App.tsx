@@ -340,13 +340,13 @@ function App() {
     const unread = totalUnread();
     Tray.set({
       icon: trayIcon,
-      tooltip: "Wati Inbox",
+      tooltip: "WatiBox",
       title: unread > 0 ? [{ text: String(unread), color: "#0B7A5B" }] : [],
       onClick: (event) => onTrayClick(event.bounds as Anchor),
       menu: [
         { label: "打开收件箱", onSelect: () => onTrayClick(null) },
         null,
-        { label: "退出 Wati Inbox", onSelect: () => Application.quit() },
+        { label: "退出 WatiBox", onSelect: () => Application.quit() },
       ],
     });
 

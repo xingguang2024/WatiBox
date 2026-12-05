@@ -1,4 +1,4 @@
-# Wati Inbox
+# WatiBox
 
 A macOS menu-bar client for Wati's Team Inbox, built with [NSH](https://nsh.dev) (TSX) and a Rust `nshm` for the
 AppKit bits the framework doesn't reach: the stacked-avatar status item, voice recording, and reading dropped files.
@@ -6,7 +6,7 @@ AppKit bits the framework doesn't reach: the stacked-avatar status item, voice r
 ```sh
 nsh run        # the panel; the session lives in the app's Storage, pasted in the connect sheet
 nsh check      # type check
-nsh test       # 43 tests, headless
+nsh test       # 44 tests, headless
 nsh package --target macos
 ```
 

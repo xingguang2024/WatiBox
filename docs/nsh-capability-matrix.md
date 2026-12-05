@@ -111,7 +111,7 @@ ext/watiinbox-native/src/
 ├── store.rs      rusqlite(WAL) + FTS5 + 迁移 + 批量写
 ├── secure.rs     Keychain 读写删
 ├── media.rs      缩略图（64/512）+ 主色提取 + EXIF 清理
-├── watch.rs      notify 监听 ~/WatiInbox/outbox
+├── watch.rs      notify 监听 ~/WatiBox/outbox
 └── audio.rs      AVAudioRecorder 录音 + 峰值
 ```
 
@@ -134,7 +134,7 @@ ext/watiinbox-native/src/
 ```jsonc
 // nsh.json（示意，字段以 nsh.dev/docs 与 nsh check 为准）
 {
-  "name": "Wati Inbox",
+  "name": "WatiBox",
   "id": "app.wati.inbox",
   "version": "1.0.0",
   "macos": { "activationPolicy": "accessory" },   // 菜单栏应用，无 Dock
@@ -197,6 +197,6 @@ ext/watiinbox-native/src/
 - [ ] 签名包中 `Notifications.permission()` 是否 `granted`
 - [ ] `rusqlite` 在 nshm 里的链接与迁移路径（`${dataDir}` 可写）
 - [ ] `security-framework` 读写 Keychain（ad-hoc 签名下的 ACL 行为）
-- [ ] `notify` 在 `~/WatiInbox` 上的事件去抖与重命名语义
+- [ ] `notify` 在 `~/WatiBox` 上的事件去抖与重命名语义
 - [ ] `AVAudioRecorder` 的 `NSMicrophoneUsageDescription` 注入（`[package.metadata.nsh]`）
 - [ ] 2000 行虚拟列表 + 图片混排的帧率

@@ -1,6 +1,6 @@
 {
-  "name": "WatiInbox",
-  "id": "com.example.watiinbox",
+  "name": "WatiBox",
+  "id": "com.watibox.app",
   "version": "1.0.0",
   "build": 1,
   "macos": {
