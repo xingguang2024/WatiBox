@@ -31,7 +31,9 @@ const HEIGHT: f64 = 22.0;
 /// The tray glyph sits in the same item, to the left of the faces.
 const ICON: f64 = 20.0;
 /// Width the unread count takes when it is there.
-const UNREAD: f64 = 15.0;
+const UNREAD: f64 = 14.0;
+/// Breathing room between the glyph, the count and the faces.
+const GAP: f64 = 5.0;
 
 #[derive(Clone)]
 struct Face {
@@ -57,16 +59,36 @@ impl Face {
 static IDS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static CLICKS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static COUNT: AtomicU32 = AtomicU32::new(0);
+/// The unread count as the strip was last built: it decides the layout.
+static UNREAD_COUNT: AtomicU32 = AtomicU32::new(0);
 
-fn face_x(index: usize) -> f64 {
-    PAD + ICON + index as f64 * PITCH
+fn unread_width() -> f64 {
+    if UNREAD_COUNT.load(Ordering::Relaxed) > 0 {
+        UNREAD
+    } else {
+        0.0
+    }
 }
 
-fn width_for(count: usize, unread: u32) -> f64 {
+/// Where the count starts: just right of the glyph.
+fn unread_x() -> f64 {
+    PAD + ICON + GAP
+}
+
+/// Where the first face starts, after the glyph and the count.
+fn faces_start() -> f64 {
+    PAD + ICON + GAP + (if unread_width() > 0.0 { unread_width() + GAP } else { 0.0 })
+}
+
+fn face_x(index: usize) -> f64 {
+    faces_start() + index as f64 * PITCH
+}
+
+fn width_for(count: usize) -> f64 {
     if count == 0 {
         0.0
     } else {
-        PAD * 2.0 + ICON + DIAMETER + PITCH * (count as f64 - 1.0) + if unread > 0 { UNREAD } else { 0.0 }
+        faces_start() + DIAMETER + PITCH * (count as f64 - 1.0) + PAD
     }
 }
 
@@ -74,7 +96,7 @@ fn index_at(x: f64, count: usize) -> Option<usize> {
     if count == 0 {
         return None;
     }
-    let index = ((x - PAD - ICON) / PITCH).floor();
+    let index = ((x - faces_start()) / PITCH).floor();
     if index < 0.0 || index as usize >= count {
         None
     } else {
@@ -199,8 +221,8 @@ define_class!(
             }
 
             // The glyph on the left opens the panel without picking a channel.
-            if point.x < PAD + ICON {
-                push("tray", base_x, ICON);
+            if point.x < faces_start() {
+                push("tray", base_x, faces_start());
                 return;
             }
 
@@ -266,9 +288,10 @@ impl StripView {
 
     fn render(&self, mtm: MainThreadMarker, faces: Vec<Face>, unread: u32) {
         let count = faces.len();
+        UNREAD_COUNT.store(unread, Ordering::Relaxed);
         let frame = NSRect::new(
             NSPoint::new(0.0, 0.0),
-            NSSize::new(width_for(count, unread), HEIGHT),
+            NSSize::new(width_for(count), HEIGHT),
         );
         self.setFrame(frame);
 
@@ -300,7 +323,7 @@ impl StripView {
             labels.push(label);
         }
 
-        // The unread count rides at the end, in the menu bar's own ink.
+        // The unread count sits between the glyph and the faces.
         if unread > 0 && count > 0 {
             let label = NSTextField::labelWithString(&NSString::from_str(&unread.to_string()), mtm);
             label.setFont(Some(&NSFont::boldSystemFontOfSize(10.0)));
@@ -309,10 +332,7 @@ impl StripView {
             label.sizeToFit();
             let size = label.frame().size;
             label.setFrame(NSRect::new(
-                NSPoint::new(
-                    face_x(count - 1) + DIAMETER + 3.0,
-                    (HEIGHT - size.height) / 2.0,
-                ),
+                NSPoint::new(unread_x(), (HEIGHT - size.height) / 2.0),
                 size,
             ));
             self.addSubview(&label);
@@ -390,7 +410,8 @@ fn apply(mtm: MainThreadMarker, faces: Vec<Face>, unread: u32, signature: String
             return;
         }
 
-        let width = width_for(faces.len(), unread);
+        UNREAD_COUNT.store(unread, Ordering::Relaxed);
+        let width = width_for(faces.len());
         let item = NSStatusBar::systemStatusBar().statusItemWithLength(width);
         let Some(button) = item.button(mtm) else {
             return;
