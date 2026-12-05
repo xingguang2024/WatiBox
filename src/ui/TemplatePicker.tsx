@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { effect, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { loadTemplates } from "../live";
@@ -32,7 +33,7 @@ export function TemplatePicker(props: {
         const templates = await loadTemplates();
         if (!cancelled) list.set(templates);
       } catch (e) {
-        if (!cancelled) error.set(e instanceof Error ? e.message : "模板加载失败");
+        if (!cancelled) error.set(e instanceof Error ? e.message : t("template.loadFailed"));
       } finally {
         if (!cancelled) loading.set(false);
       }
@@ -77,7 +78,7 @@ export function TemplatePicker(props: {
       await props.onSend(template, values());
       props.onClose();
     } catch (e) {
-      error.set(e instanceof Error ? e.message : "发送失败");
+      error.set(e instanceof Error ? e.message : t("template.failed"));
     } finally {
       busy.set(false);
     }
@@ -112,7 +113,7 @@ export function TemplatePicker(props: {
           </View>
         ) : null}
         <Text style={{ flex: 1, fontSize: 13, fontWeight: "600", color: p.text }}>
-          {current() ? current()!.name : "发送模板"}
+          {current() ? current()!.name : t("template.title")}
         </Text>
         <View onPress={props.onClose} style={{ cursor: "pointer", padding: 4 }}>
           <Text style={{ fontSize: 12, color: p.faint }}>✕</Text>
@@ -147,7 +148,7 @@ export function TemplatePicker(props: {
                   <Input
                     value={values()[name] ?? ""}
                     onChange={(e) => values.update((v) => ({ ...v, [name]: e.value }))}
-                    placeholder="填写变量"
+                    placeholder={t("template.vars")}
                     style={{ flex: 1, fontSize: 12, color: p.text }}
                   />
                 </View>
@@ -163,7 +164,7 @@ export function TemplatePicker(props: {
             <Input
               value={query()}
               onChange={(e) => query.set(e.value)}
-              placeholder="搜索模板名或内容"
+              placeholder={t("template.search")}
               style={{ fontSize: 12, color: p.text }}
             />
           </View>
@@ -183,7 +184,7 @@ export function TemplatePicker(props: {
                   }}
                 >
                   <Text style={{ fontSize: 10, color: active ? p.accent : p.sub }}>
-                    {category ? categoryLabel(category) : "全部"}
+                    {category ? categoryLabel(category) : t("template.all")}
                   </Text>
                 </View>
               );
@@ -242,7 +243,7 @@ export function TemplatePicker(props: {
           }}
         >
           <Text style={{ fontSize: 12.5, fontWeight: "600", color: busy() ? p.faint : "#FFFFFF" }}>
-            {busy() ? "发送中…" : "发送模板"}
+            {busy() ? t("template.sending") : t("template.title")}
           </Text>
         </View>
       ) : null}
@@ -253,12 +254,12 @@ export function TemplatePicker(props: {
 function categoryLabel(category: string): string {
   switch (category) {
     case "MARKETING":
-      return "营销";
+      return t("template.marketing");
     case "UTILITY":
-      return "通知";
+      return t("template.utility");
     case "AUTHENTICATION":
-      return "验证";
+      return t("template.auth");
     default:
-      return "其他";
+      return t("template.other");
   }
 }

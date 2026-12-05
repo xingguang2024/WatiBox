@@ -19,6 +19,9 @@
 | 面板居中于头像下方 | ✅ | `x = anchor.center - 392/2`，并夹在屏幕内 |
 | 面板可拖拽 | ✅ | `desktop={{ windowDrag: true }}` |
 | 面板开合动效 | ✅ | 卡片 `opacity + scale + translateY`，隐藏延后 150ms |
+| 设置面板 | ✅ | 齿轮按钮（右下角）打开：语言 / 主题 / Wati token，存 `Storage` |
+| 语言 | ✅ | 中文 / English，整个界面跟着切（含日期与窗口文案） |
+| 主题 | ✅ | 跟随系统 / 明亮 / 暗黑，手动选择后不再跟随系统 |
 | 全局快捷键 | ⏳ | 见 `docs/PRD.md`；未接 |
 
 ### 列表
@@ -65,7 +68,7 @@
 
 | 项目 | 数值 |
 | --- | --- |
-| 自动化测试 | **44 passed, 0 failed**（`nsh test`） |
+| 自动化测试 | **49 passed, 0 failed**（`nsh test`） |
 | 类型检查 | 无警告（`nsh check`） |
 | Rust clippy | `src/` 下 0 警告 |
 | 截图 | `docs/shots/` 20 张（列表/会话/模板/语音/标签/搜索/深色…） |
@@ -81,7 +84,7 @@
 | `src/state.test.ts` | 分页追加 vs 刷新替换、搜索频道 id 收集 |
 | `src/templates.test.ts` | 模板规范化 |
 | `tools/drop.test.tsx` | 真拖一个 PDF 进去，断言文件名和 `69 B` |
-| `tools/features.test.tsx` | 搜索、快捷回复、右键菜单项、加标签、浮层不透明 |
+| `tools/features.test.tsx` | 搜索、快捷回复、右键菜单项、加标签、浮层不透明、设置面板/语言/主题 |
 | `tools/shots.test.tsx` | 13 张截图 |
 
 ---

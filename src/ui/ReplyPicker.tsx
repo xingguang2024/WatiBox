@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { Scroll, Text, View } from "nsh";
 import { replies } from "../live";
 import { palette } from "../theme";
@@ -24,7 +25,7 @@ export function ReplyPicker(props: { onClose: () => void; onPick: (text: string)
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center" }}>
-        <Text style={{ flex: 1, fontSize: 13, fontWeight: "600", color: p.text }}>快捷回复</Text>
+        <Text style={{ flex: 1, fontSize: 13, fontWeight: "600", color: p.text }}>{t("replies.title")}</Text>
         <View onPress={props.onClose} style={{ cursor: "pointer", padding: 4 }}>
           <Text style={{ fontSize: 12, color: p.faint }}>✕</Text>
         </View>
@@ -32,7 +33,7 @@ export function ReplyPicker(props: { onClose: () => void; onPick: (text: string)
 
       <Scroll style={{ flex: 1 }} scrollbar={false}>
         {replies().length === 0 ? (
-          <Text style={{ fontSize: 11, color: p.faint, padding: 8 }}>还没有快捷回复</Text>
+          <Text style={{ fontSize: 11, color: p.faint, padding: 8 }}>{t("replies.empty")}</Text>
         ) : (
           replies().map((reply) => (
             <View

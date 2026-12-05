@@ -1,9 +1,13 @@
 // Small formatters. Dates are formatted by hand so the panel reads the same
 // whether or not the platform's Intl data is there.
 
+import { lang, t, weekday } from "./i18n";
+
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export function clock(at: number): string {
   const d = new Date(at);
@@ -12,14 +16,20 @@ export function clock(at: number): string {
   return `${h < 10 ? "0" : ""}${h}:${m < 10 ? "0" : ""}${m}`;
 }
 
+function dateLabel(d: Date): string {
+  return lang() === "en"
+    ? `${MONTHS[d.getMonth()]} ${d.getDate()}`
+    : `${d.getMonth() + 1}月${d.getDate()}日`;
+}
+
 /** `12:04` today, `昨天`, `周二`, or `3月8日`. */
 export function dayLabel(at: number): string {
   const now = Date.now();
   const d = new Date(at);
-  if (sameDay(at, now)) return "今天";
-  if (sameDay(at, now - DAY)) return "昨天";
-  if (now - at < 6 * DAY) return ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][d.getDay()];
-  return `${d.getMonth() + 1}月${d.getDate()}日`;
+  if (sameDay(at, now)) return t("time.today");
+  if (sameDay(at, now - DAY)) return t("time.yesterday");
+  if (now - at < 6 * DAY) return weekday(d.getDay());
+  return dateLabel(d);
 }
 
 export function sameDay(a: number, b: number): boolean {
@@ -31,7 +41,7 @@ export function sameDay(a: number, b: number): boolean {
 /** `12:04` today, `昨天`, `周二`, `3/8`. */
 export function listTime(at: number): string {
   if (sameDay(at, Date.now())) return clock(at);
-  if (sameDay(at, Date.now() - DAY)) return "昨天";
+  if (sameDay(at, Date.now() - DAY)) return t("time.yesterday");
   if (Date.now() - at < 6 * DAY) return dayLabel(at);
   const d = new Date(at);
   return `${d.getMonth() + 1}/${d.getDate()}`;
@@ -40,11 +50,18 @@ export function listTime(at: number): string {
 /** `剩 2h 14m`, `剩 9m`, `窗口已关闭`. */
 export function windowLeft(closesAt: number): string {
   const left = closesAt - Date.now();
-  if (left <= 0) return "窗口已关闭";
-  if (left < HOUR) return `剩 ${Math.max(1, Math.floor(left / MIN))}m`;
+  if (left <= 0) return t("time.windowClosed");
+
+  const en = lang() === "en";
+  const suffix = en ? " left" : "";
+  if (left < HOUR) {
+    const minutes = `${Math.max(1, Math.floor(left / MIN))}m`;
+    return en ? `${minutes}${suffix}` : `${t("time.left")}${minutes}`;
+  }
   const h = Math.floor(left / HOUR);
   const m = Math.floor((left % HOUR) / MIN);
-  return m > 0 ? `剩 ${h}h ${m}m` : `剩 ${h}h`;
+  const body = m > 0 ? `${h}h ${m}m` : `${h}h`;
+  return en ? `${body}${suffix}` : `${t("time.left")}${body}`;
 }
 
 /** A one-line preview for the channel list. */

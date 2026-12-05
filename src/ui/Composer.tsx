@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { draft } from "../state";
@@ -40,7 +41,7 @@ export function Composer(props: {
             value={draft()}
             onChange={(e) => draft.set(e.value)}
             onSubmit={() => props.onSend()}
-            placeholder="写点什么…"
+            placeholder={t("composer.placeholder")}
             multiline
             submitBehavior="submit"
             style={{ fontSize: 13, lineHeight: 18, letterSpacing: -0.1, color: p.text }}
@@ -78,10 +79,10 @@ export function Composer(props: {
           <>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingRight: 8 }}>
               <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p.danger }} />
-              <Text style={{ fontSize: 9.5, color: p.danger }}>{`录音 ${Math.floor((props.elapsed ?? 0) / 60)}:${String((props.elapsed ?? 0) % 60).padStart(2, "0")}`}</Text>
+              <Text style={{ fontSize: 9.5, color: p.danger }}>{`${t("composer.recording")} ${Math.floor((props.elapsed ?? 0) / 60)}:${String((props.elapsed ?? 0) % 60).padStart(2, "0")}`}</Text>
             </View>
             <View onPress={props.onVoice} style={{ cursor: "pointer", paddingVertical: 1, paddingRight: 8 }}>
-              <Text style={{ fontSize: 9.5, color: p.danger }}>停止并发送</Text>
+              <Text style={{ fontSize: 9.5, color: p.danger }}>{t("composer.stopSend")}</Text>
             </View>
           </>
         ) : (
@@ -90,30 +91,30 @@ export function Composer(props: {
           onPress={props.onAttach}
           style={{ cursor: props.onAttach ? "pointer" : "default", paddingVertical: 1, paddingRight: 8 }}
         >
-          <Text style={{ fontSize: 9.5, color: props.onAttach ? p.accent : p.faint }}>附件</Text>
+          <Text style={{ fontSize: 9.5, color: props.onAttach ? p.accent : p.faint }}>{t("composer.attach")}</Text>
         </View>
         <View
           onPress={props.onReplies}
           style={{ cursor: props.onReplies ? "pointer" : "default", paddingVertical: 1, paddingRight: 8 }}
         >
-          <Text style={{ fontSize: 9.5, color: props.onReplies ? p.accent : p.faint }}>快捷</Text>
+          <Text style={{ fontSize: 9.5, color: props.onReplies ? p.accent : p.faint }}>{t("composer.quick")}</Text>
         </View>
         <View
           onPress={props.onTemplate}
           style={{ cursor: props.onTemplate ? "pointer" : "default", paddingVertical: 1, paddingRight: 8 }}
         >
-          <Text style={{ fontSize: 9.5, color: props.onTemplate ? p.accent : p.faint }}>模板</Text>
+          <Text style={{ fontSize: 9.5, color: props.onTemplate ? p.accent : p.faint }}>{t("composer.template")}</Text>
         </View>
         <View
           onPress={props.onVoice}
           style={{ cursor: props.onVoice ? "pointer" : "default", paddingVertical: 1, paddingRight: 8 }}
         >
-          <Text style={{ fontSize: 9.5, color: props.onVoice ? p.accent : p.faint }}>语音</Text>
+          <Text style={{ fontSize: 9.5, color: props.onVoice ? p.accent : p.faint }}>{t("composer.voice")}</Text>
         </View>
           </>
         )}
         <Text style={{ fontSize: 9, color: p.faint, paddingLeft: 1 }}>
-          {props.error ? props.error : "↵ 发送 · ⇧↵ 换行 · esc 返回"}
+          {props.error ? props.error : t("composer.hint")}
         </Text>
       </View>
     </View>

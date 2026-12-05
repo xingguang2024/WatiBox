@@ -730,3 +730,34 @@ export function appendChannels(list: Channel[]): void {
 ### 仍未验证
 
 发文本 / 发文件 / 发语音 / 发模板 / 回应 / 重发 / 工单三件套 / 往上翻历史——都需要一个不会打扰真人的测试会话。
+
+## 38. 设置面板（2026-12-05 晚）
+
+右下角原来的「已连接 · 修改 / 连接 Wati」文字链接换成齿轮按钮，点开是设置面板，三块：语言、主题、Wati 连接。`src/ui/Connect.tsx` 拆成 `WatiConfig.tsx`（只管 token/host/连接），由 `SettingsSheet.tsx` 包一层 chrome。
+
+### 语言
+
+`src/i18n.ts`：一个 `lang` signal + 字典表（`[中文, English]` 元组），`t(key)` 取当前语言，`tf(key, vars)` 填空。硬编码的中文全部换成 key，**demo 数据（模板文案、示例人名）不翻**——那是 fixture，不是界面。
+
+两个地方需要特别处理：
+
+- `Template.tsx` 的 `MEDIA_LABEL` 原本是模块级常量，`t()` 在 import 时就固定了语言。改成 `mediaLabel(kind)` 函数。
+- `format.ts` 的 `今天/昨天/周X/M月D日` 全部走 i18n；英文用 `Jan 5` / `Mon` / `2h 14m left`。
+
+### 主题
+
+`themeMode`（`auto` / `light` / `dark`）叠在原来的 `scheme` 上：`applySystemScheme()` 只在 `auto` 时改写 `scheme`，并记住系统值；`setThemeMode()` 立刻切换。面板、列表、气泡、浮层全部读 `palette()`，所以只改一处。
+
+### 配置
+
+`Storage` 存 `watibox.settings`：`{ lang, theme }`。启动时 `loadSettings()` 在读会话之前跑，避免先闪一下默认语言。
+
+### 验收
+
+```
+✓ the gear opens settings with language, theme and the Wati config
+✓ switching the language redraws the panel
+✓ switching the theme repaints the card   ← 断言 panel-card 背景色变成 #191918ff
+```
+
+截图：`docs/shots/settings-sheet.png`、`settings-en.png`、`settings-dark.png`。

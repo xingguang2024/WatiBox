@@ -1,6 +1,7 @@
 import { effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { HttpError } from "../api";
+import { t } from "../i18n";
 import { connect, disconnect } from "../live";
 import { loadSession, parseProfile, saveSession, type Session } from "../session";
 import { live } from "../state";
@@ -11,8 +12,8 @@ const busy = signal(false);
 const json = signal("");
 const host = signal("https://mt-dev-inbox-server.watiapp.io");
 
-/** The connect sheet: paste the profile JSON the web app's login returns. */
-export function Connect(props: { onClose: () => void }) {
+/** The Wati half of the settings sheet: paste the profile JSON, pick a host. */
+export function WatiConfig(props: { onDone: () => void }) {
   const p = palette();
 
   effect(() => {
@@ -56,15 +57,15 @@ export function Connect(props: { onClose: () => void }) {
       const session: Session = parseProfile(json(), host());
       await saveSession(session);
       const count = await connect(session);
-      if (count === 0) error.set("连接成功，但这个账号当前没有会话");
-      else props.onClose();
+      if (count === 0) error.set(t("settings.noConversations"));
+      else props.onDone();
     } catch (e) {
       error.set(
         e instanceof HttpError
-          ? `请求失败（HTTP ${e.status}），检查 host / tenant`
+          ? `${t("settings.httpFailed")}${e.status})`
           : e instanceof Error
             ? e.message
-            : "连接失败",
+            : t("settings.connectFailed"),
       );
     } finally {
       busy.set(false);
@@ -75,39 +76,18 @@ export function Connect(props: { onClose: () => void }) {
     disconnect();
     await saveSession(null);
     json.set("");
-    props.onClose();
+    props.onDone();
   }
 
   return (
-    <View
-      style={{
-        position: "absolute",
-        left: 0,
-        top: 0,
-        right: 0,
-        bottom: 0,
-        backgroundColor: p.surface,
-        padding: 14,
-        gap: 8,
-      }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center" }}>
-        <Text style={{ flex: 1, fontSize: 13, fontWeight: "600", color: p.text }}>连接 Wati</Text>
-        <View onPress={props.onClose} style={{ cursor: "pointer", padding: 4 }}>
-          <Text style={{ fontSize: 12, color: p.faint }}>✕</Text>
-        </View>
-      </View>
-
+    <View style={{ gap: 6 }}>
       <Text style={{ fontSize: 10, lineHeight: 15, color: p.sub }}>
-        {live()
-          ? "已连接。改完 token / tenant 后点「重新连接」即可切换。"
-          : "在浏览器登录后，把 /api/v1/accounts/auth/profile 的响应整段粘进来（含 token）。"}
+        {live() ? t("settings.hintLive") : t("settings.hintDemo")}
       </Text>
 
       <View
         style={{
-          flex: 1,
-          minHeight: 120,
+          minHeight: 104,
           backgroundColor: p.chip,
           borderRadius: 10,
           paddingHorizontal: 9,
@@ -123,7 +103,7 @@ export function Connect(props: { onClose: () => void }) {
         />
       </View>
 
-      <Text style={{ fontSize: 9.5, color: p.faint }}>API host（只填域名，不要带 /100110）</Text>
+      <Text style={{ fontSize: 9.5, color: p.faint }}>{t("settings.hostLabel")}</Text>
       <View style={{ backgroundColor: p.chip, borderRadius: 8, paddingHorizontal: 9, paddingVertical: 5 }}>
         <Input
           value={host()}
@@ -138,15 +118,11 @@ export function Connect(props: { onClose: () => void }) {
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         {live() ? (
           <View onPress={() => drop()} style={{ cursor: "pointer", paddingVertical: 6 }}>
-            <Text style={{ fontSize: 11, color: p.danger }}>断开</Text>
+            <Text style={{ fontSize: 11, color: p.danger }}>{t("settings.disconnect")}</Text>
           </View>
         ) : null}
 
         <View style={{ flex: 1 }} />
-
-        <View onPress={props.onClose} style={{ paddingHorizontal: 10, paddingVertical: 6, cursor: "pointer" }}>
-          <Text style={{ fontSize: 11.5, color: p.sub }}>取消</Text>
-        </View>
 
         <View
           onPress={() => submit()}
@@ -157,9 +133,10 @@ export function Connect(props: { onClose: () => void }) {
             backgroundColor: busy() ? p.chip : p.accent,
             cursor: busy() ? "default" : "pointer",
           }}
+          hoverStyle={busy() ? undefined : { opacity: 0.9 }}
         >
           <Text style={{ fontSize: 11.5, fontWeight: "600", color: busy() ? p.faint : "#FFFFFF" }}>
-            {busy() ? "连接中…" : live() ? "重新连接" : "连接"}
+            {busy() ? t("settings.connecting") : live() ? t("settings.reconnect") : t("settings.connect")}
           </Text>
         </View>
       </View>

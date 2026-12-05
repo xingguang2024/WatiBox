@@ -4,6 +4,8 @@ import { Application, displays, GlobalShortcut, isAvailable, Tray, Window } from
 import type { WindowRef } from "nsh/desktop";
 import { clearFaces, pollFaceClick, refreshFaceCount, shakeFace, syncFaces } from "./src/faces";
 import { FILTERS } from "./src/filters";
+import { lang, t } from "./src/i18n";
+import { loadSettings } from "./src/settings";
 import { clearSearch, listToken, loadCounts, loadMoreList, runSearch, searchHits } from "./src/live";
 import { Input } from "nsh/base";
 import { MOTION, MOTION as M } from "./src/motion";
@@ -13,7 +15,7 @@ import { loadSession } from "./src/session";
 import { ChannelList } from "./src/ui/ChannelList";
 import { ChannelRail } from "./src/ui/ChannelRail";
 import { Chat } from "./src/ui/Chat";
-import { Connect } from "./src/ui/Connect";
+import { SettingsSheet } from "./src/ui/SettingsSheet";
 import {
   backToList,
   channelAt,
@@ -29,7 +31,7 @@ import {
   totalUnread,
   view,
 } from "./src/state";
-import { palette, scheme, surfaceFor, syncScheme } from "./src/theme";
+import { applySystemScheme, palette, scheme, surfaceFor } from "./src/theme";
 
 const PANEL_WIDTH = 392;
 const PANEL_HEIGHT = 560;
@@ -174,7 +176,7 @@ function ListPane() {
                 activeStyle={{ transform: "scale(0.96)" }}
               >
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                  <Text style={{ fontSize: 10.5, color: active ? p.accent : p.sub }}>{item.label}</Text>
+                  <Text style={{ fontSize: 10.5, color: active ? p.accent : p.sub }}>{t(item.labelKey)}</Text>
                   {filterCounts()[item.id] ? (
                     <Text style={{ fontSize: 9.5, color: active ? p.accent : p.faint }}>
                       {filterCounts()[item.id]}
@@ -206,7 +208,7 @@ function ListPane() {
             search.set(e.value);
             void runSearch(e.value);
           }}
-          placeholder="搜索会话"
+          placeholder={t("app.search")}
           style={{ flex: 1, fontSize: 11.5, color: p.text }}
         />
         {search().length > 0 ? (
@@ -224,8 +226,8 @@ function ListPane() {
 
       {searchHits()?.length === 0 ? (
         <View style={{ padding: 18, gap: 4 }}>
-          <Text style={{ fontSize: 12, color: p.sub }}>没有匹配的会话</Text>
-          <Text style={{ fontSize: 10.5, color: p.faint }}>换个名字或号码试试</Text>
+          <Text style={{ fontSize: 12, color: p.sub }}>{t("app.noMatch")}</Text>
+          <Text style={{ fontSize: 10.5, color: p.faint }}>{t("app.noMatchHint")}</Text>
         </View>
       ) : (
         <ChannelList
@@ -249,18 +251,33 @@ function ListPane() {
         }}
       >
         <Text style={{ fontSize: 9.5, color: p.faint }}>
-          {live() ? `${channels().length} 个频道` : "演示数据 · 未连接 Wati"}
+          {live() ? `${channels().length} ${lang() === "en" ? "channels" : "个频道"}` : t("app.demo")}
         </Text>
         <View style={{ flex: 1 }} />
         {listToken() ? (
           <View onPress={() => void loadMoreList().catch(() => {})} style={{ cursor: "pointer", paddingRight: 10 }}>
-            <Text style={{ fontSize: 9.5, color: p.accent }}>加载更多</Text>
+            <Text style={{ fontSize: 9.5, color: p.accent }}>{t("app.loadMore")}</Text>
           </View>
         ) : null}
-        <View onPress={() => sheet.set(true)} style={{ cursor: "pointer" }}>
-          <Text style={{ fontSize: 9.5, color: p.accent }}>
-            {live() ? "已连接 · 修改" : "连接 Wati"}
-          </Text>
+        <View
+          testID="settings-button"
+          onPress={() => sheet.set(true)}
+          style={{
+            width: 22,
+            height: 22,
+            borderRadius: 11,
+            alignItems: "center",
+            justifyContent: "center",
+            cursor: "pointer",
+            transform: "scale(1)",
+            transitionProperty: "background-color, transform",
+            transitionDuration: MOTION.fast,
+            transitionTimingFunction: MOTION.ease,
+          }}
+          hoverStyle={{ backgroundColor: p.chip, transform: "scale(1.08)" }}
+          activeStyle={{ transform: "scale(0.94)" }}
+        >
+          <Text style={{ fontSize: 13, color: p.sub, marginTop: -1 }}>⚙</Text>
         </View>
       </View>
     </View>
@@ -295,7 +312,7 @@ function Panel() {
         }}
       >
         {view() === "chat" ? <Chat onBack={backToList} /> : <ListPane />}
-        {sheet() ? <Connect onClose={() => sheet.set(false)} /> : null}
+        {sheet() ? <SettingsSheet onClose={() => sheet.set(false)} /> : null}
       </View>
     </View>
   );
@@ -304,7 +321,12 @@ function Panel() {
 function App() {
   // One scheme for the whole app: a window's content cannot read
   // `colorScheme()` itself (it disagrees with the app on the web host).
-  effect(() => syncScheme(colorScheme()));
+  effect(() => applySystemScheme(colorScheme()));
+
+  // Preferences (language, theme) come back before the first real draw.
+  effect(() => {
+    void loadSettings();
+  });
 
   // Reuse the last session on launch; if it is stale, stay on demo data and
   // let the footer's 连接 Wati sheet take over.
@@ -344,9 +366,9 @@ function App() {
       title: unread > 0 ? [{ text: String(unread), color: "#0B7A5B" }] : [],
       onClick: (event) => onTrayClick(event.bounds as Anchor),
       menu: [
-        { label: "打开收件箱", onSelect: () => onTrayClick(null) },
+        { label: t("app.openInbox"), onSelect: () => onTrayClick(null) },
         null,
-        { label: "退出 WatiBox", onSelect: () => Application.quit() },
+        { label: t("app.quit"), onSelect: () => Application.quit() },
       ],
     });
 

@@ -12,8 +12,29 @@ export type Scheme = "light" | "dark";
 
 export const scheme = signal<Scheme>("light");
 
+export type ThemeMode = "auto" | "light" | "dark";
+
+/** What the user picked in settings; `auto` follows the system. */
+export const themeMode = signal<ThemeMode>("auto");
+
 export function syncScheme(value: string): void {
   const next: Scheme = value === "dark" ? "dark" : "light";
+  if (scheme() !== next) scheme.set(next);
+}
+
+/** What the platform says, remembered for when the user switches back to auto. */
+let systemScheme: Scheme = "light";
+
+/** The system changed appearance: only `auto` listens. */
+export function applySystemScheme(value: string): void {
+  systemScheme = value === "dark" ? "dark" : "light";
+  if (themeMode() === "auto") syncScheme(value);
+}
+
+/** The user picked a mode. `auto` re-reads what the platform last said. */
+export function setThemeMode(mode: ThemeMode): void {
+  themeMode.set(mode);
+  const next: Scheme = mode === "auto" ? systemScheme : mode;
   if (scheme() !== next) scheme.set(next);
 }
 

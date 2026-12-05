@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { effect, Scroll, signal, Text, View } from "nsh";
 import {
   addTag,
@@ -45,7 +46,7 @@ export function InboxActions(props: { onClose: () => void }) {
       await action();
       props.onClose();
     } catch (e) {
-      error.set(e instanceof Error ? e.message : "操作失败");
+      error.set(e instanceof Error ? e.message : t("actions.failed"));
     } finally {
       busy.set(false);
     }
@@ -58,7 +59,7 @@ export function InboxActions(props: { onClose: () => void }) {
     try {
       operators.set(await loadOperators());
     } catch (e) {
-      error.set(e instanceof Error ? e.message : "成员列表加载失败");
+      error.set(e instanceof Error ? e.message : t("actions.membersFailed"));
     } finally {
       loading.set(false);
     }
@@ -85,7 +86,7 @@ export function InboxActions(props: { onClose: () => void }) {
           </View>
         ) : null}
         <Text style={{ flex: 1, fontSize: 13, fontWeight: "600", color: p.text }}>
-          {step() === "assign" ? "指派给" : "处理会话"}
+          {step() === "assign" ? t("actions.assignTitle") : t("actions.title")}
         </Text>
         <View onPress={props.onClose} style={{ cursor: "pointer", padding: 4 }}>
           <Text style={{ fontSize: 12, color: p.faint }}>✕</Text>
@@ -94,17 +95,17 @@ export function InboxActions(props: { onClose: () => void }) {
 
       {step() === "menu" ? (
         <View style={{ gap: 6 }}>
-          <Row label="标记为已解决" onPress={() => run(closeCurrent)} />
-          <Row label="标记为待处理" onPress={() => run(pendCurrent)} />
-          <Row label="指派给…" onPress={() => openAssign()} />
+          <Row label={t("actions.close")} onPress={() => run(closeCurrent)} />
+          <Row label={t("actions.pending")} onPress={() => run(pendCurrent)} />
+          <Row label={t("actions.assign")} onPress={() => openAssign()} />
           <Text style={{ fontSize: 10, color: p.faint, marginTop: 4 }}>
-            {channel?.assigneeName ? `当前指派：${channel.assigneeName}` : "当前未指派"}
+            {channel?.assigneeName ? `${t("actions.assignee")}${channel.assigneeName}` : t("actions.unassigned")}
           </Text>
 
-          <Text style={{ fontSize: 10, color: p.faint, marginTop: 8 }}>标签</Text>
+          <Text style={{ fontSize: 10, color: p.faint, marginTop: 8 }}>{t("actions.tags")}</Text>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 5 }}>
             {tags().length === 0 ? (
-              <Text style={{ fontSize: 10.5, color: p.faint }}>还没有标签</Text>
+              <Text style={{ fontSize: 10.5, color: p.faint }}>{t("actions.noTags")}</Text>
             ) : (
               tags().map((tag) => (
                 <View
@@ -119,7 +120,7 @@ export function InboxActions(props: { onClose: () => void }) {
                   }}
                 >
                   <Text style={{ fontSize: 10, color: p.accent }}>{tag.name}</Text>
-                  <View onPress={() => void removeTag(tag).catch(() => error.set("删除标签失败"))} style={{ cursor: "pointer" }}>
+                  <View onPress={() => void removeTag(tag).catch(() => error.set(t("actions.tagDeleteFailed")))} style={{ cursor: "pointer" }}>
                     <Text style={{ fontSize: 9, color: p.accent }}>✕</Text>
                   </View>
                 </View>
@@ -141,9 +142,9 @@ export function InboxActions(props: { onClose: () => void }) {
               onSubmit={() => {
                 const name = tagDraft();
                 tagDraft.set("");
-                void addTag(name).catch(() => error.set("加标签失败"));
+                void addTag(name).catch(() => error.set(t("actions.tagFailed")));
               }}
-              placeholder="加标签，回车确认"
+              placeholder={t("actions.addTag")}
               style={{ fontSize: 11, color: p.text }}
             />
           </View>
@@ -153,7 +154,7 @@ export function InboxActions(props: { onClose: () => void }) {
           {loading() ? (
             <Text style={{ fontSize: 11, color: p.faint, padding: 8 }}>加载中…</Text>
           ) : operators().length === 0 ? (
-            <Text style={{ fontSize: 11, color: p.faint, padding: 8 }}>没有可指派的成员</Text>
+            <Text style={{ fontSize: 11, color: p.faint, padding: 8 }}>{t("actions.noMembers")}</Text>
           ) : (
             operators().map((operator) => (
               <View

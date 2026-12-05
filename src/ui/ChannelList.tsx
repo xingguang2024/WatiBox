@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { Scroll, Text, View } from "nsh";
 import { listTime, preview } from "../format";
 import { palette } from "../theme";
@@ -62,7 +63,7 @@ export function ChannelList(props: { channels: Channel[]; onOpen: (id: string) =
                   </View>
 
                   <Text style={{ marginTop: 2, fontSize: 12, letterSpacing: -0.05, color: p.sub }}>
-                    {last ? `${last.mine ? "你： " : ""}${preview(last.text, 28)}` : "还没有消息"}
+                    {last ? `${last.mine ? t("list.you") : ""}${preview(last.text, 28)}` : t("list.empty")}
                   </Text>
                 </View>
 

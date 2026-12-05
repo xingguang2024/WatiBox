@@ -1,16 +1,18 @@
 // The inbox filters the server understands (`ConversationFilterType`). The
-// numbers are the wire values; the labels are what the panel shows.
+// numbers are the wire values; the labels come from i18n at draw time.
+
+import type { Key } from "./i18n";
 
 export interface InboxFilter {
   id: number;
-  label: string;
+  labelKey: Key;
 }
 
 export const FILTERS: InboxFilter[] = [
-  { id: 0, label: "全部" },
-  { id: 3, label: "我的" },
-  { id: 1, label: "未分配" },
-  { id: 13, label: "未读" },
-  { id: 8, label: "待处理" },
-  { id: 9, label: "已解决" },
+  { id: 0, labelKey: "filter.all" },
+  { id: 3, labelKey: "filter.mine" },
+  { id: 1, labelKey: "filter.unassigned" },
+  { id: 13, labelKey: "filter.unread" },
+  { id: 8, labelKey: "filter.pending" },
+  { id: 9, labelKey: "filter.solved" },
 ];

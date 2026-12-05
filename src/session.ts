@@ -5,6 +5,7 @@
 // from that host and can be edited in the connect sheet. Note: `Storage` is a
 // plain key-value store — a Keychain-backed nshm is still the plan (PRD §12).
 
+import { t } from "./i18n";
 import { Storage } from "nsh";
 
 const KEY = "wati.session.v1";
@@ -64,17 +65,17 @@ export function parseProfile(text: string, hostOverride?: string): Session {
   try {
     data = JSON.parse(text) as ProfileLike;
   } catch {
-    throw new Error("不是合法的 JSON");
+    throw new Error(t("err.badJson"));
   }
 
   const token = data.token;
-  if (!token) throw new Error("JSON 里没有 token 字段");
+  if (!token) throw new Error(t("err.noToken"));
 
   const tenantId = data.tenantId ?? data.idTokenClaims?.tenant_id;
-  if (!tenantId) throw new Error("JSON 里没有 tenantId");
+  if (!tenantId) throw new Error(t("err.noTenant"));
 
   const host = normalizeHost((hostOverride ?? "").trim() || deriveApiHost(data.frontEndUrl));
-  if (!host) throw new Error("无法推断 API host，请手动填写");
+  if (!host) throw new Error(t("err.noHost"));
 
   const expiresAt = data.tokenExpiresAt
     ? data.tokenExpiresAt * 1000

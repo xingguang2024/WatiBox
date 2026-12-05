@@ -81,14 +81,15 @@ test("panel — rail hover tooltip", async () => {
   await shoot(app, "docs/shots/rail-hover.png");
 });
 
-test("panel — connect sheet", async () => {
+test("panel — settings sheet", async () => {
   const app = await open("../App.tsx", { width: 392, height: 560, platform: "web" });
   await app.setColorScheme("light");
 
   if (!(await shoot(app, "docs/shots/list-light.png"))) return;
 
-  await app.press("连接 Wati");
-  await shoot(app, "docs/shots/connect-sheet.png");
+  await app.press("id:settings-button");
+  await app.wait(150);
+  await shoot(app, "docs/shots/settings-sheet.png");
 });
 
 test("panel — solved filter", async () => {
@@ -165,4 +166,24 @@ test("panel — tags", async () => {
   await app.keyboard.press("enter");
   await app.wait(200);
   await shoot(app, "docs/shots/tags.png");
+});
+
+test("panel — settings in English", async () => {
+  const app = await open("../App.tsx", { width: 392, height: 560, platform: "web" });
+  await app.setColorScheme("light");
+  await app.press("id:settings-button");
+  await app.wait(150);
+  await app.press("English");
+  await app.wait(200);
+  await shoot(app, "docs/shots/settings-en.png");
+});
+
+test("panel — dark theme chosen in settings", async () => {
+  const app = await open("../App.tsx", { width: 392, height: 560, platform: "web" });
+  await app.setColorScheme("light");
+  await app.press("id:settings-button");
+  await app.wait(150);
+  await app.press("暗黑");
+  await app.wait(250);
+  await shoot(app, "docs/shots/settings-dark.png");
 });

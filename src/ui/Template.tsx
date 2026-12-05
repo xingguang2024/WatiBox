@@ -1,12 +1,15 @@
+import { t } from "../i18n";
 import { Image, Scroll, Text, View } from "nsh";
 import { palette } from "../theme";
 import type { TemplateButton, TemplateCard, TemplateData } from "../types";
 
-const MEDIA_LABEL: Record<string, string> = {
-  image: "图片",
-  video: "视频",
-  document: "文件",
-};
+/** A function, not a map: the labels must follow the language signal. */
+function mediaLabel(kind: string): string {
+  if (kind === "image") return t("template.image");
+  if (kind === "video") return t("template.video");
+  if (kind === "document") return t("template.document");
+  return t("template.attachment");
+}
 
 function isLink(button: TemplateButton): boolean {
   return button.subType === "URL" || button.type === 7 || Boolean(button.url);
@@ -14,7 +17,7 @@ function isLink(button: TemplateButton): boolean {
 
 function headerLabel(header: NonNullable<TemplateData["header"]>): string {
   const kind = typeof header.typeString === "string" ? header.typeString.toLowerCase() : "";
-  return MEDIA_LABEL[kind] ?? "附件";
+  return mediaLabel(kind);
 }
 
 /** A WhatsApp template: header, body, footer, buttons, carousel. */

@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { effect, Picker, Scroll, signal, Text, View } from "nsh";
 import { clock, dayLabel, windowLeft } from "../format";
 import { currentChannel, draft, live, retry, sendFileDemo, sendTemplateDemo, sendVoiceDemo } from "../state";
@@ -97,7 +98,7 @@ function ticks(m: Message): string {
     case "read":
       return "✓✓";
     case "failed":
-      return "重试";
+      return t("chat.retry");
     default:
       return clock(m.at);
   }
@@ -130,7 +131,7 @@ export function Chat(props: { onBack: () => void }) {
       }
       const take = stopRecording();
       if (!take) {
-        attachError.set("录音失败（需要麦克风权限）");
+        attachError.set(t("chat.recordFailed"));
         return;
       }
       if (live()) void sendVoice(take);
@@ -139,7 +140,7 @@ export function Chat(props: { onBack: () => void }) {
     }
 
     if (!startRecording()) {
-      attachError.set("无法录音：需要麦克风权限（打包后的 app 才有）");
+      attachError.set(t("chat.micUnavailable"));
       return;
     }
     elapsed.set(0);
@@ -150,14 +151,14 @@ export function Chat(props: { onBack: () => void }) {
   /** Right-click on a bubble: quote it, react to it, resend it. */
   function openMenu(m: Message, at?: { x: number; y: number }): void {
     const items = [
-      { label: "引用", onSelect: () => quoteMessage(m) },
-      { label: "👍", onSelect: () => void reactTo(m.id, "👍").catch(() => attachError.set("回应发送失败")) },
-      { label: "❤️", onSelect: () => void reactTo(m.id, "❤️").catch(() => attachError.set("回应发送失败")) },
-      { label: "😄", onSelect: () => void reactTo(m.id, "😄").catch(() => attachError.set("回应发送失败")) },
+      { label: t("chat.quote"), onSelect: () => quoteMessage(m) },
+      { label: "👍", onSelect: () => void reactTo(m.id, "👍").catch(() => attachError.set(t("chat.reactionFailed"))) },
+      { label: "❤️", onSelect: () => void reactTo(m.id, "❤️").catch(() => attachError.set(t("chat.reactionFailed"))) },
+      { label: "😄", onSelect: () => void reactTo(m.id, "😄").catch(() => attachError.set(t("chat.reactionFailed"))) },
       m.state === "failed"
-        ? { label: "重发", onSelect: () => void resendMessage(m) }
+        ? { label: t("chat.resend"), onSelect: () => void resendMessage(m) }
         : (null as never),
-      m.reaction ? { label: "移除回应", onSelect: () => void reactTo(m.id, "").catch(() => attachError.set("回应发送失败")) } : (null as never),
+      m.reaction ? { label: t("chat.removeReaction"), onSelect: () => void reactTo(m.id, "").catch(() => attachError.set(t("chat.reactionFailed"))) } : (null as never),
     ].filter(Boolean);
 
     void Menu.popup(items, at);
@@ -176,7 +177,7 @@ export function Chat(props: { onBack: () => void }) {
       if (event.files.length > 0) {
         for (const item of event.files) {
           if (!item.file) {
-            attachError.set(`${item.name} 超过 8MB`);
+            attachError.set(`${item.name} ${t("chat.tooBig")}`);
             continue;
           }
           if (live()) await sendFileWith(item.file, item.name, item.type);
@@ -188,7 +189,7 @@ export function Chat(props: { onBack: () => void }) {
       for (const uri of event.uris) {
         const dropped = readDropped(uri);
         if (!dropped) {
-          attachError.set("读不到这个文件");
+          attachError.set(t("chat.unreadable"));
           continue;
         }
         if (live()) await sendFileData(dropped.name, dropped.mime, dropped.data, dropped.size);
@@ -203,20 +204,20 @@ export function Chat(props: { onBack: () => void }) {
       const picked = await Picker.pickFiles({ maxSize: 8 * 1024 * 1024 });
       for (const item of picked) {
         if (!item.file) {
-          attachError.set(`${item.name} 超过 8MB`);
+          attachError.set(`${item.name} ${t("chat.tooBig")}`);
           continue;
         }
         if (live()) await sendFileWith(item.file, item.name, item.type);
         else sendFileDemo({ name: item.name, size: item.size, mime: item.type });
       }
     } catch (e) {
-      attachError.set(e instanceof Error ? e.message : "选择文件失败");
+      attachError.set(e instanceof Error ? e.message : t("chat.pickFailed"));
     }
   }
 
   const rows = () => buildRows(channel()?.messages ?? []);
   const left = () => windowLeft(channel()?.windowClosesAt ?? 0);
-  const closed = () => left() === "窗口已关闭";
+  const closed = () => left() === t("time.windowClosed");
 
   const shown = appears();
 
@@ -314,7 +315,7 @@ export function Chat(props: { onBack: () => void }) {
       >
         {hasOlder() ? (
           <View
-            onPress={() => void loadOlder().catch(() => attachError.set("更早的消息加载失败"))}
+            onPress={() => void loadOlder().catch(() => attachError.set(t("chat.olderFailed")))}
             style={{ alignItems: "center", paddingTop: 8, cursor: "pointer" }}
           >
             <View
@@ -326,7 +327,7 @@ export function Chat(props: { onBack: () => void }) {
               }}
               hoverStyle={{ backgroundColor: p.hair }}
             >
-              <Text style={{ fontSize: 9.5, color: p.sub }}>更早的消息</Text>
+              <Text style={{ fontSize: 9.5, color: p.sub }}>{t("chat.older")}</Text>
             </View>
           </View>
         ) : null}
@@ -441,7 +442,7 @@ export function Chat(props: { onBack: () => void }) {
             backgroundColor: p.chip,
           }}
         >
-          <Text style={{ fontSize: 10, color: p.danger }}>24 小时窗口已关闭 · 需发模板消息</Text>
+          <Text style={{ fontSize: 10, color: p.danger }}>{t("chat.windowClosed")}</Text>
         </View>
       ) : null}
 
@@ -479,7 +480,7 @@ export function Chat(props: { onBack: () => void }) {
             gap: 4,
           }}
         >
-          <Text style={{ fontSize: 13, fontWeight: "600", color: p.accent }}>松手发送</Text>
+          <Text style={{ fontSize: 13, fontWeight: "600", color: p.accent }}>{t("chat.drop")}</Text>
           <Text style={{ fontSize: 10.5, color: p.sub }}>{channel()?.name ?? ""}</Text>
         </View>
       ) : null}

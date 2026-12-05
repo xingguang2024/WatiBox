@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { effect, Scroll, signal, Text, View } from "nsh";
 import { loadContact, type ContactCard } from "../live";
 import { currentChannel } from "../state";
@@ -24,7 +25,7 @@ export function ContactSheet(props: { onClose: () => void }) {
         const contact = await loadContact();
         if (!cancelled) card.set(contact);
       } catch (e) {
-        if (!cancelled) error.set(e instanceof Error ? e.message : "联系人加载失败");
+        if (!cancelled) error.set(e instanceof Error ? e.message : t("contact.failed"));
       } finally {
         if (!cancelled) loading.set(false);
       }
@@ -49,7 +50,7 @@ export function ContactSheet(props: { onClose: () => void }) {
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center" }}>
-        <Text style={{ flex: 1, fontSize: 13, fontWeight: "600", color: p.text }}>客户</Text>
+        <Text style={{ flex: 1, fontSize: 13, fontWeight: "600", color: p.text }}>{t("contact.title")}</Text>
         <View onPress={props.onClose} style={{ cursor: "pointer", padding: 4 }}>
           <Text style={{ fontSize: 12, color: p.faint }}>✕</Text>
         </View>

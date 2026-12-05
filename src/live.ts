@@ -5,6 +5,7 @@
 // contract (docs/api-map.md), so a missing or renamed field degrades to a
 // placeholder instead of throwing.
 
+import { t } from "./i18n";
 import { signal } from "nsh";
 import * as api from "./api";
 import { UnauthorizedError } from "./api";
@@ -182,7 +183,7 @@ async function withAuth<T>(fn: () => Promise<T>): Promise<T> {
   } catch (error) {
     if (!(error instanceof UnauthorizedError)) throw error;
     const token = await api.refreshToken();
-    if (!token) throw new Error("会话已过期，请重新导入 token");
+    if (!token) throw new Error(t("err.expired"));
     return await fn();
   }
 }

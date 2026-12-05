@@ -76,3 +76,44 @@ test("the panel card starts visible", async () => {
   const app = await open("../App.tsx", { width: 392, height: 560, platform: "web" });
   expect(app.viewStyle("id:panel-card")?.effectiveOpacity).toBe(1);
 });
+
+test("the gear opens settings with language, theme and the Wati config", async () => {
+  const app = await open("../App.tsx", { width: 392, height: 560, platform: "web" });
+
+  await app.press("id:settings-button");
+  await app.wait(200);
+
+  const texts = app.texts();
+  expect(texts).toContain("设置");
+  expect(texts).toContain("语言");
+  expect(texts).toContain("主题");
+  expect(texts).toContain("Wati 连接");
+  expect(texts).toContain("跟随系统");
+});
+
+test("switching the language redraws the panel", async () => {
+  const app = await open("../App.tsx", { width: 392, height: 560, platform: "web" });
+
+  await app.press("id:settings-button");
+  await app.wait(200);
+  await app.press("English");
+  await app.wait(200);
+
+  expect(app.texts()).toContain("Settings");
+  expect(app.texts()).toContain("Language");
+  expect(app.texts()).toContain("System");
+});
+
+test("switching the theme repaints the card", async () => {
+  const app = await open("../App.tsx", { width: 392, height: 560, platform: "web" });
+
+  const before = app.viewStyle("id:panel-card")?.backgroundColor;
+  await app.press("id:settings-button");
+  await app.wait(150);
+  await app.press("暗黑");
+  await app.wait(250);
+
+  const after = app.viewStyle("id:panel-card")?.backgroundColor;
+  expect(after).not.toBe(before);
+  expect(after).toBe("#191918ff");
+});
