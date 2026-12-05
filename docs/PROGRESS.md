@@ -1,0 +1,133 @@
+# 开发进度 — 2026-12-05
+
+一句话：**菜单栏收件箱已经能跑完整闭环**（列表 → 会话 → 发文本/文件/语音/模板 → 处理工单），44 个测试通过。2026-12-05 晚用真实坐席 token 跑了一轮冒烟：**读取类接口全部 200，SignalR 握手成功**；发送类接口因为会真的发到客户手机上，没有触发。
+
+---
+
+## 一、能力矩阵
+
+图例：✅ 已实现 + 有自动化覆盖 · 🌐 已实现 + 真实环境验证过 · ⏳ 已实现 + 缺 token/设备未验证 · ⛔ 未做
+
+### 外壳
+
+| 能力 | 状态 | 说明 |
+| --- | --- | --- |
+| 菜单栏堆叠头像 | ✅ | 单个 `NSStatusItem` + 自定义 `NSView` 画整条 strip，字母用 `NSTextField` |
+| 头像 hover 显示名字 | ✅ | `addToolTipRect`，不用 `NSTrackingArea`（会整项消失） |
+| 新消息头像抖动 | ✅ | `MenuFaces.shake(id, dx)` 逐帧重绘 |
+| 菜单栏右键菜单 | ✅ | 打开收件箱 / 退出 |
+| 面板居中于头像下方 | ✅ | `x = anchor.center - 392/2`，并夹在屏幕内 |
+| 面板可拖拽 | ✅ | `desktop={{ windowDrag: true }}` |
+| 面板开合动效 | ✅ | 卡片 `opacity + scale + translateY`，隐藏延后 150ms |
+| 全局快捷键 | ⏳ | 见 `docs/PRD.md`；未接 |
+
+### 列表
+
+| 能力 | 状态 | 说明 |
+| --- | --- | --- |
+| 会话列表 | 🌐 | 200；行里带 `channelId`、`avatar`、`tags`、`ticket`、`whatsappId` |
+| 6 段过滤 + 每段计数 | 🌐 | `POST /api/v3/conversations/count` 返回 `{"count":94}`，解析对得上 |
+| 搜索 | 🌐 | `search/list`；**`filterChannelIds: []` 会返回空**（已实测），现在传列表里的真实 channelId |
+| 分页加载更多 | ⏳ | `continuationToken` → 追加而非替换 |
+| 头像轨 + hover 气泡 | ✅ | 6 个，超出折叠 |
+
+### 会话
+
+| 能力 | 状态 | 说明 |
+| --- | --- | --- |
+| 读消息 | 🌐 | 200，`result.items`，元素是 event 形状（`eventType`/`timelineAt`/`ticketId`） |
+| 往上翻历史 | ⏳ | `lastId` = 当前最早一条 |
+| 发文本 | 🌐 | `sendMessage`，带 `localMessageId` 幂等键 |
+| 发文件 | ⏳ | base64 内联，8MB 上限；拖拽进对话区可用 |
+| 发语音 | ⛔→⏳ | `AVAudioRecorder` nshm 已通；**dev host 没有麦克风用途说明，必须打包后测** |
+| 发模板 | ⏳ | `createNewMessageByIdentifier`，header/body/footer/按钮/轮播都渲染 |
+| 引用 / 回应 / 重发 | ⏳ | 右键原生菜单；回应的 `from` 暂传 `null`，可能被拒 |
+| 快捷回复 | 🌐 | `{items:[{id,name,text,media}]}`，与解析一致 |
+| 联系人侧栏 | 🌐 | 200，字段是 `firstName`/`fullName`/`phone` |
+| 标签 | 🌐 | 读/加/删全 200；`create` 返回的是**整条会话的新标签列表**，不是单个对象 |
+| 解决 / 待处理 / 指派 | ⏳ | 全部按 **ticket id**，不是 conversation id |
+
+### 实时
+
+| 能力 | 状态 | 说明 |
+| --- | --- | --- |
+| SignalR `/chat` hub | 🤝 | **握手实测成功**：`{}` 回执后立刻收到 `changeOperatorOnlineStatus` 事件 |
+| 事件合并刷新 | ✅ | 600ms 窗口合并，命中当前会话才刷新线程 |
+| 轮询降级 | ✅ | 连上 60s / 断开 20s |
+
+### 真实头像
+
+⛔ 未做。列表行里**确实有 `avatar` 字段**，但这批数据全是 `null`（5/5），所以先保持「彩色首字母」占位；字段有值后 `Avatar` 和 `menu_faces.rs` 两处一起换。
+
+---
+
+## 二、质量指标
+
+| 项目 | 数值 |
+| --- | --- |
+| 自动化测试 | **44 passed, 0 failed**（`nsh test`） |
+| 类型检查 | 无警告（`nsh check`） |
+| Rust clippy | `src/` 下 0 警告 |
+| 截图 | `docs/shots/` 20 张（列表/会话/模板/语音/标签/搜索/深色…） |
+| 代码量 | 41 个源文件，约 6.1k 行（含 Rust 与文档） |
+
+### 测试都在测什么
+
+| 文件 | 覆盖 |
+| --- | --- |
+| `App.test.tsx` | 面板渲染、展开会话、模板渲染 |
+| `src/live.test.ts` | 字段映射、host 推导、profile 解析、时间格式 |
+| `src/signalr.test.ts` | hub URL、0x1E 分包（含不完整尾帧） |
+| `src/state.test.ts` | 分页追加 vs 刷新替换、搜索频道 id 收集 |
+| `src/templates.test.ts` | 模板规范化 |
+| `tools/drop.test.tsx` | 真拖一个 PDF 进去，断言文件名和 `69 B` |
+| `tools/features.test.tsx` | 搜索、快捷回复、右键菜单项、加标签、浮层不透明 |
+| `tools/shots.test.tsx` | 13 张截图 |
+
+---
+
+## 三、本轮审查（2026-12-05 晚）
+
+扫了 41 个文件、跑 clippy、逐条对计时器与 promise。**没有 TODO / console.log / `any`**。发现并修掉三个真问题：
+
+### 1. 列表分页会吞掉第一页（严重）
+
+`loadMoreList()` 用了 `mergeChannels()`，而它的语义是**整体替换**（`replaceChannels(list.map(...))`）。加载第二页等于把第一页扔掉。
+
+修法：新增 `appendChannels()`（按 id 去重追加、保留已加载的消息），分页走它，刷新继续走替换。加了 `src/state.test.ts` 两条用例钉住两种语义。
+
+### 2. 四个 `void promise` 没有 catch
+
+`void loadOlder()`、`void reactTo(...)`、`void loadMoreList()`、`void removeTag(...)`——这些函数在失败时会 reject，`void` 只是丢掉返回值，不吞异常。轻则控制台报错，重则中断后续逻辑。
+
+修法：全部补 `.catch()`，并把用户可见的失败写进已有的错误行（「更早的消息加载失败」「回应发送失败」「删除标签失败」）。
+
+### 3. 断线不清会话级状态
+
+`disconnect()` 只清了 session 和视图，`tags` / `replies` / `quote` / `hasOlder` / `listToken` / `searchHits` 全都留着——换账号登录会看到上一个人的标签和草稿引用。
+
+修法：抽出 `resetSessionState()`，`connect()` 和 `disconnect()` 各调一次。
+
+---
+
+## 四、已知限制
+
+| 限制 | 影响 | 出路 |
+| --- | --- | --- |
+| 发送类接口未验证 | 会真的发到客户手机 | 需要一个测试专用会话再跑 |
+| 回应的 `from` 传 `null` | 可能被服务端拒绝 | 拿到 `currentUser` 结构后补 |
+| 语音发出去是 m4a 文件 | 对方看到文件而不是语音条 | 转 ogg/opus，需要编码器 |
+| 麦克风权限 | dev host 无 `NSMicrophoneUsageDescription` | 打包后再测 |
+| 菜单栏图标多了会折叠成 `«` | 96pt 的 strip 被系统挤掉 | 减到 3 个头像或清掉别的图标 |
+| 测试引擎无法往多行 `Input` 输入 | 「快捷回复填进草稿」缺自动化 | 只能等引擎支持或换单行输入 |
+| Keychain 未接 | token 存在会话文件里 | 用户已明确说「不用」 |
+
+---
+
+## 五、下一步（按性价比）
+
+1. **真实环境冒烟**：一个有效 token，把 ⏳ 的 12 项逐个跑通，把结果填回上面的表。
+2. **菜单栏溢出**：现在 5 个头像 + 系统其他图标会触发 `«`，这是用户能直接看到的缺陷。
+3. **真实头像**：列表和菜单栏一起换，视觉提升最大。
+4. **语音转码**：让语音真的成为语音条。
+5. **快捷回复填草稿的自动化**：要么等引擎，要么把输入框换成可控组件。

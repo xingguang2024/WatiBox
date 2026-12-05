@@ -1,0 +1,544 @@
+import { effect, Picker, Scroll, signal, Text, View } from "nsh";
+import { clock, dayLabel, windowLeft } from "../format";
+import { currentChannel, draft, live, retry, sendFileDemo, sendTemplateDemo, sendVoiceDemo } from "../state";
+import { submit } from "../actions";
+import {
+  clearQuote,
+  hasOlder,
+  loadOlder,
+  loadReplies,
+  quote,
+  quoteMessage,
+  reactTo,
+  resendMessage,
+  sendFileData,
+  sendFileWith,
+  sendTemplateWith,
+  sendVoice,
+} from "../live";
+import { FileCard } from "./FileCard";
+import { VoiceCard } from "./VoiceCard";
+import { InboxActions } from "./InboxActions";
+import { ContactSheet } from "./ContactSheet";
+import { startRecording, stopRecording } from "../voice";
+import { readDropped } from "../files";
+import { Menu } from "nsh/desktop";
+import { ReplyPicker } from "./ReplyPicker";
+import { TemplatePicker } from "./TemplatePicker";
+import type { TemplateSummary } from "../templates";
+import { palette } from "../theme";
+import { appears, enter, tint } from "../motion";
+import { CHANNEL_LABEL, type Message } from "../types";
+import { Avatar } from "./Avatar";
+import { Composer } from "./Composer";
+import { TemplateMessage } from "./Template";
+
+/** Only the members of `ScrollRef` this file uses. */
+interface ScrollBody {
+  scrollToEnd(options?: { animated?: boolean }): void;
+}
+
+let body: ScrollBody | null = null;
+
+const picker = signal(false);
+const actions = signal(false);
+const contact = signal(false);
+const dragging = signal(false);
+const repliesOpen = signal(false);
+const attachError = signal("");
+const recording = signal(false);
+const elapsed = signal(0);
+let recordingTimer: number | undefined;
+
+/** Messages from one side within this window render as one run. */
+const GROUP_MS = 5 * 60_000;
+
+interface Row {
+  id: string;
+  day?: string;
+  message?: Message;
+  first?: boolean;
+  last?: boolean;
+}
+
+function dayKey(at: number): string {
+  const d = new Date(at);
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+function buildRows(messages: Message[]): Row[] {
+  const rows: Row[] = [];
+
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i];
+    const prev = messages[i - 1];
+    const next = messages[i + 1];
+
+    if (!prev || dayKey(prev.at) !== dayKey(m.at)) {
+      rows.push({ id: `day_${dayKey(m.at)}`, day: dayLabel(m.at) });
+    }
+
+    const first = !prev || prev.mine !== m.mine || m.at - prev.at > GROUP_MS || dayKey(prev.at) !== dayKey(m.at);
+    const last = !next || next.mine !== m.mine || next.at - m.at > GROUP_MS || dayKey(next.at) !== dayKey(m.at);
+
+    rows.push({ id: m.id, message: m, first, last });
+  }
+
+  return rows;
+}
+
+function ticks(m: Message): string {
+  switch (m.state) {
+    case "pending":
+      return "···";
+    case "sent":
+      return "✓";
+    case "delivered":
+    case "read":
+      return "✓✓";
+    case "failed":
+      return "重试";
+    default:
+      return clock(m.at);
+  }
+}
+
+export function Chat(props: { onBack: () => void }) {
+  const p = palette();
+  const channel = () => currentChannel();
+
+  // Keep the newest message in view when the channel changes or one arrives.
+  effect(() => {
+    const c = currentChannel();
+    if (!c) return;
+    c.id;
+    c.messages.length;
+    const timer = setTimeout(() => body?.scrollToEnd({ animated: false }), 0);
+    return () => clearTimeout(timer);
+  });
+
+  if (!channel()) return null;
+
+  function toggleVoice(): void {
+    attachError.set("");
+
+    if (recording()) {
+      recording.set(false);
+      if (recordingTimer !== undefined) {
+        clearInterval(recordingTimer);
+        recordingTimer = undefined;
+      }
+      const take = stopRecording();
+      if (!take) {
+        attachError.set("录音失败（需要麦克风权限）");
+        return;
+      }
+      if (live()) void sendVoice(take);
+      else sendVoiceDemo(take.seconds, take.size);
+      return;
+    }
+
+    if (!startRecording()) {
+      attachError.set("无法录音：需要麦克风权限（打包后的 app 才有）");
+      return;
+    }
+    elapsed.set(0);
+    recording.set(true);
+    recordingTimer = setInterval(() => elapsed.update((n) => n + 1), 1000);
+  }
+
+  /** Right-click on a bubble: quote it, react to it, resend it. */
+  function openMenu(m: Message, at?: { x: number; y: number }): void {
+    const items = [
+      { label: "引用", onSelect: () => quoteMessage(m) },
+      { label: "👍", onSelect: () => void reactTo(m.id, "👍").catch(() => attachError.set("回应发送失败")) },
+      { label: "❤️", onSelect: () => void reactTo(m.id, "❤️").catch(() => attachError.set("回应发送失败")) },
+      { label: "😄", onSelect: () => void reactTo(m.id, "😄").catch(() => attachError.set("回应发送失败")) },
+      m.state === "failed"
+        ? { label: "重发", onSelect: () => void resendMessage(m) }
+        : (null as never),
+      m.reaction ? { label: "移除回应", onSelect: () => void reactTo(m.id, "").catch(() => attachError.set("回应发送失败")) } : (null as never),
+    ].filter(Boolean);
+
+    void Menu.popup(items, at);
+  }
+
+  function dropFiles(event: {
+    files: { file: File | null; name: string; type: string; size: number; status: string }[];
+    uris: string[];
+  }): void {
+    dragging.set(false);
+    attachError.set("");
+
+    void (async () => {
+      // A drag from Finder carries `file:` URLs; a drop from inside the app
+      // may carry File objects. Both end in the same place.
+      if (event.files.length > 0) {
+        for (const item of event.files) {
+          if (!item.file) {
+            attachError.set(`${item.name} 超过 8MB`);
+            continue;
+          }
+          if (live()) await sendFileWith(item.file, item.name, item.type);
+          else sendFileDemo({ name: item.name, size: item.size, mime: item.type });
+        }
+        return;
+      }
+
+      for (const uri of event.uris) {
+        const dropped = readDropped(uri);
+        if (!dropped) {
+          attachError.set("读不到这个文件");
+          continue;
+        }
+        if (live()) await sendFileData(dropped.name, dropped.mime, dropped.data, dropped.size);
+        else sendFileDemo({ name: dropped.name, size: dropped.size, mime: dropped.mime });
+      }
+    })();
+  }
+
+  async function attach(): Promise<void> {
+    attachError.set("");
+    try {
+      const picked = await Picker.pickFiles({ maxSize: 8 * 1024 * 1024 });
+      for (const item of picked) {
+        if (!item.file) {
+          attachError.set(`${item.name} 超过 8MB`);
+          continue;
+        }
+        if (live()) await sendFileWith(item.file, item.name, item.type);
+        else sendFileDemo({ name: item.name, size: item.size, mime: item.type });
+      }
+    } catch (e) {
+      attachError.set(e instanceof Error ? e.message : "选择文件失败");
+    }
+  }
+
+  const rows = () => buildRows(channel()?.messages ?? []);
+  const left = () => windowLeft(channel()?.windowClosesAt ?? 0);
+  const closed = () => left() === "窗口已关闭";
+
+  const shown = appears();
+
+  return (
+    <View
+      testID="chat-drop"
+      style={{ flex: 1, position: "relative", ...enter(shown(), 10) }}
+      onFileDragEnter={() => dragging.set(true)}
+      onFileDragLeave={() => dragging.set(false)}
+      onFileDrop={dropFiles}
+    >
+      <View
+        desktop={{ windowDrag: true }}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+          paddingLeft: 6,
+          paddingRight: 12,
+          height: 50,
+          borderBottomWidth: 1,
+          borderColor: p.hair,
+        }}
+      >
+        <View
+          onPress={props.onBack}
+          style={{
+            width: 26,
+            height: 26,
+            borderRadius: 13,
+            alignItems: "center",
+            justifyContent: "center",
+            cursor: "pointer",
+            ...tint,
+          }}
+          hoverStyle={{ backgroundColor: p.chip }}
+        >
+          <Text style={{ fontSize: 15, color: p.sub, marginTop: -2 }}>‹</Text>
+        </View>
+
+        <View
+          onPress={() => contact.set(true)}
+          style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, cursor: "pointer" }}
+        >
+          <Avatar name={channel()!.name} hue={channel()!.hue} size={24} />
+
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ fontSize: 12.5, fontWeight: "600", letterSpacing: -0.1, color: p.text }}>
+              {channel()!.name}
+            </Text>
+            <Text style={{ marginTop: 0.5, fontSize: 10.5, color: p.sub }}>
+              {CHANNEL_LABEL[channel()!.type]} · {channel()!.handle}
+            </Text>
+          </View>
+        </View>
+
+        <View
+          onPress={() => {
+            actions.set(true);
+          }}
+          style={{
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            alignItems: "center",
+            justifyContent: "center",
+            cursor: "pointer",
+            ...tint,
+          }}
+          hoverStyle={{ backgroundColor: p.chip }}
+        >
+          <Text style={{ fontSize: 13, color: p.sub, marginTop: -3 }}>···</Text>
+        </View>
+
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+          <View
+            style={{
+              width: 5,
+              height: 5,
+              borderRadius: 3,
+              backgroundColor: closed() ? p.danger : p.faint,
+            }}
+          />
+          <Text style={{ fontSize: 10, color: closed() ? p.danger : p.faint }}>{left()}</Text>
+        </View>
+      </View>
+
+      <Scroll
+        ref={(node) => {
+          body = node;
+        }}
+        scrollbar={false}
+        style={{ flex: 1 }}
+        contentStyle={{ flexGrow: 1, justifyContent: "flex-end", paddingTop: 6, paddingBottom: 10 }}
+      >
+        {hasOlder() ? (
+          <View
+            onPress={() => void loadOlder().catch(() => attachError.set("更早的消息加载失败"))}
+            style={{ alignItems: "center", paddingTop: 8, cursor: "pointer" }}
+          >
+            <View
+              style={{
+                paddingHorizontal: 9,
+                paddingVertical: 3,
+                borderRadius: 9,
+                backgroundColor: p.chip,
+              }}
+              hoverStyle={{ backgroundColor: p.hair }}
+            >
+              <Text style={{ fontSize: 9.5, color: p.sub }}>更早的消息</Text>
+            </View>
+          </View>
+        ) : null}
+
+        <Each of={rows()} key={(row) => row.id}>
+          {(row) => {
+            const r = row();
+
+            if (r.day) {
+              return (
+                <View style={{ alignItems: "center", paddingTop: 12, paddingBottom: 7 }}>
+                  <View style={{ paddingHorizontal: 8, paddingVertical: 2.5, borderRadius: 8, backgroundColor: p.chip }}>
+                    <Text style={{ fontSize: 10, letterSpacing: 0.1, color: p.sub }}>{r.day}</Text>
+                  </View>
+                </View>
+              );
+            }
+
+            const m = r.message;
+            if (!m) return <View />;
+
+            const first = r.first === true;
+            const last = r.last === true;
+            // A run hugs its side: only the run's first bubble keeps its far
+            // top corner round, the rest tuck in.
+            const radius = {
+              borderTopLeftRadius: m.mine ? 16 : first ? 16 : 6,
+              borderTopRightRadius: m.mine ? (first ? 16 : 6) : 16,
+              borderBottomLeftRadius: m.mine ? 16 : last ? 6 : 6,
+              borderBottomRightRadius: m.mine ? 6 : 16,
+            };
+
+            return (
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: m.mine ? "flex-end" : "flex-start",
+                  paddingHorizontal: 12,
+                  paddingTop: first ? 5 : 1.5,
+                }}
+              >
+                {m.voice ? (
+                  <VoiceCard seconds={m.voice.seconds} mine={m.mine} />
+                ) : m.file ? (
+                  <FileCard file={m.file} mine={m.mine} />
+                ) : m.template ? (
+                  <TemplateMessage
+                    template={m.template}
+                    mine={m.mine}
+                    onReply={(text) => submit(text)}
+                  />
+                ) : (
+                <View
+                  onPress={m.state === "failed" ? () => retry(m.id) : undefined}
+                  onContextMenu={(e) => openMenu(m, e.pagePosition)}
+                  style={{
+                    maxWidth: 268,
+                    backgroundColor: m.mine ? p.bubbleOut : p.bubbleIn,
+                    borderRadius: 16,
+                    borderWidth: m.mine ? 0 : 1,
+                    borderColor: p.hair,
+                    paddingHorizontal: 11,
+                    paddingTop: 7,
+                    paddingBottom: last ? 5 : 7,
+                    cursor: m.state === "failed" ? "pointer" : "default",
+                    ...radius,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 13,
+                      lineHeight: 18.5,
+                      letterSpacing: -0.1,
+                      color: m.mine ? p.onBubbleOut : p.text,
+                    }}
+                  >
+                    {m.text}
+                  </Text>
+
+                  {last || m.state === "failed" ? (
+                    <Text
+                      style={{
+                        marginTop: 1.5,
+                        fontSize: 9.5,
+                        textAlign: "right",
+                        color: m.state === "failed" ? p.danger : m.mine ? "rgba(255,255,255,0.5)" : p.faint,
+                      }}
+                    >
+                      {ticks(m)}
+                    </Text>
+                  ) : null}
+
+                  {m.reaction ? (
+                    <Text style={{ marginTop: 1, fontSize: 10.5 }}>{m.reaction}</Text>
+                  ) : null}
+                </View>
+                )}
+              </View>
+            );
+
+          }}
+        </Each>
+      </Scroll>
+
+      {closed() ? (
+        <View
+          style={{
+            paddingHorizontal: 12,
+            paddingVertical: 6,
+            borderTopWidth: 1,
+            borderColor: p.hair,
+            backgroundColor: p.chip,
+          }}
+        >
+          <Text style={{ fontSize: 10, color: p.danger }}>24 小时窗口已关闭 · 需发模板消息</Text>
+        </View>
+      ) : null}
+
+      {quote() ? <QuoteBanner text={quote()?.text ?? ""} onClear={() => clearQuote()} /> : null}
+
+      <Composer
+        onReplies={() => {
+          void loadReplies();
+          repliesOpen.set(true);
+        }}
+        onSend={() => submit(draft())}
+        onTemplate={() => picker.set(true)}
+        onAttach={() => attach()}
+        onVoice={() => toggleVoice()}
+        recording={recording()}
+        elapsed={elapsed()}
+        error={attachError()}
+      />
+
+      {dragging() ? (
+        <View
+          style={{
+            position: "absolute",
+            left: 8,
+            top: 8,
+            right: 8,
+            bottom: 8,
+            borderRadius: 14,
+            borderWidth: 2,
+            borderStyle: "dashed",
+            borderColor: p.accent,
+            backgroundColor: p.accentSoft,
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 4,
+          }}
+        >
+          <Text style={{ fontSize: 13, fontWeight: "600", color: p.accent }}>松手发送</Text>
+          <Text style={{ fontSize: 10.5, color: p.sub }}>{channel()?.name ?? ""}</Text>
+        </View>
+      ) : null}
+
+      {actions() ? <InboxActions onClose={() => actions.set(false)} /> : null}
+
+      {contact() ? <ContactSheet onClose={() => contact.set(false)} /> : null}
+
+      {repliesOpen() ? (
+        <ReplyPicker
+          onClose={() => repliesOpen.set(false)}
+          onPick={(text) => draft.set(text)}
+        />
+      ) : null}
+
+      {picker() ? (
+        <TemplatePicker
+          onClose={() => picker.set(false)}
+          onSend={async (template: TemplateSummary, values: Record<string, string>) => {
+            if (live()) await sendTemplateWith(template, values);
+            else sendTemplateDemo(template, values);
+          }}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/** What the composer is answering, sliding in when a message is quoted. */
+function QuoteBanner(props: { text: string; onClear: () => void }) {
+  const p = palette();
+  const shown = appears();
+
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        marginHorizontal: 10,
+        paddingHorizontal: 9,
+        paddingVertical: 5,
+        borderLeftWidth: 2,
+        borderColor: p.accent,
+        backgroundColor: p.chip,
+        borderRadius: 6,
+        ...enter(shown(), 6),
+      }}
+    >
+      <Text style={{ flex: 1, fontSize: 10.5, color: p.sub }}>
+        {`引用：${props.text.slice(0, 42)}`}
+      </Text>
+      <View
+        onPress={props.onClear}
+        style={{ cursor: "pointer", paddingHorizontal: 2 }}
+        hoverStyle={{ opacity: 0.6 }}
+      >
+        <Text style={{ fontSize: 10.5, color: p.faint }}>✕</Text>
+      </View>
+    </View>
+  );
+}

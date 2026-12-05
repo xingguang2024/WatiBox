@@ -1,0 +1,508 @@
+import trayIcon from "./assets/tray.svg";
+import { colorScheme, effect, keymap, mount, Scroll, signal, Text, View } from "nsh";
+import { Application, displays, GlobalShortcut, isAvailable, Tray, Window } from "nsh/desktop";
+import type { WindowRef } from "nsh/desktop";
+import { clearFaces, pollFaceClick, refreshFaceCount, shakeFace, syncFaces } from "./src/faces";
+import { FILTERS } from "./src/filters";
+import { clearSearch, listToken, loadCounts, loadMoreList, runSearch, searchHits } from "./src/live";
+import { Input } from "nsh/base";
+import { MOTION, MOTION as M } from "./src/motion";
+import { signalrConnected } from "./src/signalr";
+import { connect as connectLive, openThread, refreshList } from "./src/live";
+import { loadSession } from "./src/session";
+import { ChannelList } from "./src/ui/ChannelList";
+import { ChannelRail } from "./src/ui/ChannelRail";
+import { Chat } from "./src/ui/Chat";
+import { Connect } from "./src/ui/Connect";
+import {
+  backToList,
+  channelAt,
+  channels,
+  currentChannel,
+  demoCounts,
+  filter,
+  filterCounts,
+  visibleChannels,
+  live,
+  openChannel,
+  selectedId,
+  totalUnread,
+  view,
+} from "./src/state";
+import { palette, scheme, surfaceFor, syncScheme } from "./src/theme";
+
+const PANEL_WIDTH = 392;
+const PANEL_HEIGHT = 560;
+
+const sheet = signal(false);
+
+let panelRef: WindowRef | null = null;
+let panelOpen = false;
+let hideTimer: number | undefined;
+/** Drives the card's open/close motion: false fades it out, then the window hides. */
+const panelShown = signal(true);
+let lastBlurAt = 0;
+
+const seenUnread = new Map<string, number>();
+let unreadPrimed = false;
+
+type Anchor = { origin: { x: number; y: number }; size: { width: number; height: number } } | null;
+
+/** Place the panel under the tray icon, kept inside the display. */
+function place(anchor: Anchor): void {
+  const w = panelRef;
+  if (!w) return;
+
+  const ds = displays();
+  const screen = ds.find((d) => d.primary)?.visibleBounds ?? ds[0]?.visibleBounds;
+  // No display (asleep, waking): keep the window where it is rather than
+  // writing a frame computed from nothing.
+  if (!screen) return;
+
+  const num = (value: number, fallback: number) => (Number.isFinite(value) ? value : fallback);
+
+  let x = 12;
+  let y = 40;
+  if (anchor) {
+    // Centre the panel under the face (or the tray icon), not flush with its right edge.
+    x = num(anchor.origin.x, 12) + num(anchor.size.width, 0) / 2 - PANEL_WIDTH / 2;
+    y = num(anchor.origin.y, 40) + num(anchor.size.height, 0) + 6;
+  }
+
+  x = Math.max(screen.origin.x + 8, Math.min(x, screen.origin.x + screen.size.width - PANEL_WIDTH - 8));
+  y = Math.max(screen.origin.y + 8, Math.min(y, screen.origin.y + screen.size.height - PANEL_HEIGHT - 8));
+  w.setBounds({ origin: { x, y }, size: { width: PANEL_WIDTH, height: PANEL_HEIGHT } });
+}
+
+function showPanel(anchor: Anchor): void {
+  const w = panelRef;
+  if (!w) return;
+
+  if (hideTimer !== undefined) {
+    clearTimeout(hideTimer);
+    hideTimer = undefined;
+  }
+
+  place(anchor);
+  w.show();
+  w.focus();
+  panelOpen = true;
+
+  // A hidden window does not render, so the card is still at its closed state
+  // when it appears: flip it one frame later and the transition has somewhere
+  // to go.
+  setTimeout(() => {
+    if (panelOpen) panelShown.set(true);
+  }, 16);
+}
+
+function hidePanel(): void {
+  const w = panelRef;
+  if (!w || !panelOpen) return;
+
+  panelOpen = false;
+  lastBlurAt = Date.now();
+  panelShown.set(false);
+
+  // Let the fade finish before the window goes: hiding first would cut it off.
+  hideTimer = setTimeout(() => {
+    hideTimer = undefined;
+    if (!panelOpen) w.hide();
+  }, MOTION.fast + 40);
+}
+
+function onTrayClick(anchor: Anchor): void {
+  if (panelOpen) {
+    hidePanel();
+    return;
+  }
+  // The click that took the focus away from an open panel also arrives here;
+  // don't reopen on it.
+  if (Date.now() - lastBlurAt < 250) return;
+  showPanel(anchor);
+}
+
+const search = signal("");
+
+function ListPane() {
+  const p = palette();
+  const unread = totalUnread();
+
+  return (
+    <View style={{ flex: 1 }}>
+      <View
+        desktop={{ windowDrag: true }}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          paddingLeft: 12,
+          paddingRight: 10,
+          height: 51,
+          borderBottomWidth: 1,
+          borderColor: p.hair,
+        }}
+      >
+        <ChannelRail channels={channels()} selectedId={selectedId()} onSelect={open} />
+        <View style={{ flex: 1 }} />
+        <Text style={{ fontSize: 10, color: p.faint }}>{unread > 0 ? `${unread} 未读` : ""}</Text>
+      </View>
+
+      <Scroll
+        horizontal
+        scrollbar={false}
+        style={{ height: 30, flexGrow: 0 }}
+        contentStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 7 }}
+      >
+        <View style={{ flexDirection: "row", gap: 6 }}>
+          {FILTERS.map((item) => {
+            const active = filter() === item.id;
+            return (
+              <View
+                onPress={() => filter.set(item.id)}
+                style={{
+                  paddingHorizontal: 9,
+                  paddingVertical: 3,
+                  borderRadius: 8,
+                  backgroundColor: active ? p.accentSoft : p.chip,
+                  cursor: "pointer",
+                  transform: "scale(1)",
+                  transitionProperty: "background-color, transform",
+                  transitionDuration: MOTION.fast,
+                  transitionTimingFunction: MOTION.ease,
+                }}
+                hoverStyle={{ transform: "scale(1.04)" }}
+                activeStyle={{ transform: "scale(0.96)" }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  <Text style={{ fontSize: 10.5, color: active ? p.accent : p.sub }}>{item.label}</Text>
+                  {filterCounts()[item.id] ? (
+                    <Text style={{ fontSize: 9.5, color: active ? p.accent : p.faint }}>
+                      {filterCounts()[item.id]}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      </Scroll>
+
+      <View style={{ height: 1, backgroundColor: p.hair }} />
+
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+          paddingHorizontal: 12,
+          paddingVertical: 4,
+          borderBottomWidth: 1,
+          borderColor: p.hair,
+        }}
+      >
+        <Input
+          value={search()}
+          onChange={(e) => {
+            search.set(e.value);
+            void runSearch(e.value);
+          }}
+          placeholder="搜索会话"
+          style={{ flex: 1, fontSize: 11.5, color: p.text }}
+        />
+        {search().length > 0 ? (
+          <View
+            onPress={() => {
+              search.set("");
+              clearSearch();
+            }}
+            style={{ cursor: "pointer", paddingHorizontal: 2 }}
+          >
+            <Text style={{ fontSize: 10, color: p.faint }}>✕</Text>
+          </View>
+        ) : null}
+      </View>
+
+      {searchHits()?.length === 0 ? (
+        <View style={{ padding: 18, gap: 4 }}>
+          <Text style={{ fontSize: 12, color: p.sub }}>没有匹配的会话</Text>
+          <Text style={{ fontSize: 10.5, color: p.faint }}>换个名字或号码试试</Text>
+        </View>
+      ) : (
+        <ChannelList
+          channels={searchHits() ?? visibleChannels()}
+          onOpen={(id) => {
+            search.set("");
+            clearSearch();
+            open(id);
+          }}
+        />
+      )}
+
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          paddingHorizontal: 13,
+          height: 28,
+          borderTopWidth: 1,
+          borderColor: p.hair,
+        }}
+      >
+        <Text style={{ fontSize: 9.5, color: p.faint }}>
+          {live() ? `${channels().length} 个频道` : "演示数据 · 未连接 Wati"}
+        </Text>
+        <View style={{ flex: 1 }} />
+        {listToken() ? (
+          <View onPress={() => void loadMoreList().catch(() => {})} style={{ cursor: "pointer", paddingRight: 10 }}>
+            <Text style={{ fontSize: 9.5, color: p.accent }}>加载更多</Text>
+          </View>
+        ) : null}
+        <View onPress={() => sheet.set(true)} style={{ cursor: "pointer" }}>
+          <Text style={{ fontSize: 9.5, color: p.accent }}>
+            {live() ? "已连接 · 修改" : "连接 Wati"}
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function Panel() {
+  const p = palette();
+  const active = view() === "chat" ? currentChannel() : null;
+
+  return (
+    <View style={{ flex: 1, backgroundColor: isAvailable ? "transparent" : canvasColor(), padding: isAvailable ? 0 : 12 }}>
+      <View
+        testID="panel-card"
+        macos={{ backdrop: { material: "popover", blending: "behindWindow", state: "active" } }}
+        style={{
+          flex: 1,
+          // The card paints itself: a transparent window with only a translucent
+          // layer over the material goes black wherever that layer does not draw.
+          backgroundColor: surfaceFor(active ? active.hue : null),
+          // Opening from the tray: the card settles down from just under it.
+          opacity: panelShown() ? 1 : 0,
+          transform: panelShown() ? "scale(1) translateY(0px)" : "scale(0.975) translateY(-5px)",
+          transformOrigin: "top center",
+          transitionProperty: "opacity, transform",
+          transitionDuration: M.fast,
+          transitionTimingFunction: M.ease,
+          borderRadius: 16,
+          borderWidth: 1,
+          borderColor: p.hair,
+          overflow: "hidden",
+        }}
+      >
+        {view() === "chat" ? <Chat onBack={backToList} /> : <ListPane />}
+        {sheet() ? <Connect onClose={() => sheet.set(false)} /> : null}
+      </View>
+    </View>
+  );
+}
+
+function App() {
+  // One scheme for the whole app: a window's content cannot read
+  // `colorScheme()` itself (it disagrees with the app on the web host).
+  effect(() => syncScheme(colorScheme()));
+
+  // Reuse the last session on launch; if it is stale, stay on demo data and
+  // let the footer's 连接 Wati sheet take over.
+  effect(() => {
+    let cancelled = false;
+    (async () => {
+      const saved = await loadSession();
+      if (!saved || cancelled) return;
+      try {
+        await connectLive(saved);
+      } catch {
+        // expired or unreachable: the demo list stays
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  // SignalR drives updates; the timer is only a safety net (and the only
+  // source when the hub is down).
+  effect(() => {
+    if (!live()) return;
+    const period = signalrConnected() ? 60_000 : 20_000;
+    const id = setInterval(() => {
+      refreshList().catch(() => {});
+    }, period);
+    return () => clearInterval(id);
+  });
+  // Tray lives outside the window's content: it stays while the panel hides.
+  effect(() => {
+    if (!isAvailable) return;
+    const unread = totalUnread();
+    Tray.set({
+      icon: trayIcon,
+      tooltip: "Wati Inbox",
+      title: unread > 0 ? [{ text: String(unread), color: "#0B7A5B" }] : [],
+      onClick: (event) => onTrayClick(event.bounds as Anchor),
+      menu: [
+        { label: "打开收件箱", onSelect: () => onTrayClick(null) },
+        null,
+        { label: "退出 Wati Inbox", onSelect: () => Application.quit() },
+      ],
+    });
+
+    // The faces follow the channel list; `set` no-ops when nothing changed.
+    syncFaces(channels());
+  });
+
+  // A face wiggles when its channel gains unread messages. The first run only
+  // records the starting counts (connecting would otherwise shake them all).
+  effect(() => {
+    const list = channels();
+    if (!unreadPrimed) {
+      for (const channel of list) seenUnread.set(channel.id, channel.unread);
+      unreadPrimed = true;
+      return;
+    }
+    for (const channel of list) {
+      const previous = seenUnread.get(channel.id) ?? 0;
+      if (channel.unread > previous) shakeFace(channel.id);
+      seenUnread.set(channel.id, channel.unread);
+    }
+  });
+
+  // Chip counts: local in demo.
+  effect(() => {
+    if (live()) return;
+    channels();
+    filterCounts.set(demoCounts());
+  });
+
+  // …and on the same cadence as the list when live, not on every message.
+  effect(() => {
+    if (!live()) return;
+    const refresh = () => {
+      loadCounts(FILTERS.map((item) => item.id))
+        .then((counts) => filterCounts.set(counts))
+        .catch(() => {});
+    };
+    refresh();
+    const timer = setInterval(refresh, 20_000);
+    return () => clearInterval(timer);
+  });
+
+  // Switching a filter re-reads the list with that `filterType`.
+  effect(() => {
+    filter();
+    if (live()) refreshList().catch(() => {});
+  });
+
+  // Menu-bar clicks arrive through the nshm's queue (80ms is imperceptible).
+  effect(() => {
+    if (!isAvailable) return;
+    const timer = setInterval(() => {
+      refreshFaceCount();
+      const click = pollFaceClick();
+      if (!click) return;
+      const anchor = { origin: { x: click.x, y: click.y }, size: { width: click.w, height: click.h } };
+      // The click that dismissed the panel also arrives here; a second click on
+      // the same face means "close", not "reopen".
+      if (!panelOpen && Date.now() - lastBlurAt < 250 && selectedId() === click.id) return;
+      if (panelOpen && selectedId() === click.id) {
+        hidePanel();
+        return;
+      }
+      if (panelOpen) place(anchor);
+      else showPanel(anchor);
+      open(click.id);
+    }, 80);
+    return () => clearInterval(timer);
+  });
+
+  effect(() => () => clearFaces());
+
+  effect(() => {
+    if (!isAvailable) return;
+    GlobalShortcut.register("alt+space", () => onTrayClick(null));
+    return () => GlobalShortcut.unregisterAll();
+  });
+
+  effect(() => {
+    const offEscape = keymap.bind("escape", () => {
+      if (!panelOpen) return;
+      if (view() === "chat") backToList();
+      else hidePanel();
+    });
+
+    const offNumbers = keymap.bind({
+      "1": () => jump(0),
+      "2": () => jump(1),
+      "3": () => jump(2),
+      "4": () => jump(3),
+      "5": () => jump(4),
+      "6": () => jump(5),
+    });
+
+    const offConnect = keymap.bind("mod+shift+i", () => sheet.set(!sheet()));
+
+    return () => {
+      offEscape();
+      offNumbers();
+      offConnect();
+    };
+  });
+
+  return (
+    <Window
+      id="panel"
+      kind="popup"
+      ref={(w) => {
+        panelRef = w;
+        w.on("focusChange", (event) => {
+          if (!event.focused) hidePanel();
+        });
+      }}
+      defaultOpen
+      defaultSize={{ width: PANEL_WIDTH, height: PANEL_HEIGHT }}
+      minSize={{ width: PANEL_WIDTH, height: PANEL_HEIGHT }}
+      maxSize={{ width: PANEL_WIDTH, height: PANEL_HEIGHT }}
+      titleBar={{ style: "hidden" }}
+      frame="none"
+      backdrop="none"
+      transparent
+      resizable={false}
+      maximizable={false}
+      movable
+      closable={false}
+      closeOnBlur={false}
+      closeOnEscape={false}
+      level="floating"
+      shadow
+    >
+      {/* Re-mount on a scheme change: the window's content cannot read
+          `colorScheme()` itself, so it takes the value from here. */}
+      <Each of={[scheme()]} key={(s) => s}>
+        {() => <Panel />}
+      </Each>
+    </Window>
+  );
+}
+
+function jump(index: number): void {
+  if (!panelOpen || view() === "chat") return;
+  const channel = channelAt(index);
+  if (channel) openChannel(channel.id);
+}
+
+/** Opens a channel, and fetches its thread when the panel is live. */
+function open(id: string): void {
+  openChannel(id);
+  if (live()) openThread(id).catch(() => {});
+}
+
+mount(() => <App />);
+
+
+/** Behind the panel where the platform has no window material (the web target). */
+function canvasColor(): string {
+  return palette().canvas;
+}

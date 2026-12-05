@@ -1,0 +1,14 @@
+{
+  "name": "WatiInbox",
+  "id": "com.example.watiinbox",
+  "version": "1.0.0",
+  "build": 1,
+  "macos": {
+    "activationPolicy": "accessory"
+  },
+  "dependencies": {
+    "watiinbox-native": {
+      "path": "ext/watiinbox-native"
+    }
+  }
+}

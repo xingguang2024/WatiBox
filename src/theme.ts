@@ -1,0 +1,90 @@
+// Hoy's palette, read off gethoy.app's stylesheet: near-black ink at three
+// alphas, a warm grey bed (#F3F3F2), chips at 5.5% black, and Apple's system
+// blue for the one interactive accent. No brand green, no coloured badges.
+//
+// `scheme` is the single source of truth: `App` syncs it from `colorScheme()`
+// and the window subtree reads it (reading `colorScheme()` inside a window is
+// unreliable — the web host answers "dark" there regardless).
+
+import { signal } from "nsh";
+
+export type Scheme = "light" | "dark";
+
+export const scheme = signal<Scheme>("light");
+
+export function syncScheme(value: string): void {
+  const next: Scheme = value === "dark" ? "dark" : "light";
+  if (scheme() !== next) scheme.set(next);
+}
+
+export interface Palette {
+  /** The app's bed, behind the panel. */
+  canvas: string;
+  /** The panel itself. */
+  surface: string;
+  text: string;
+  sub: string;
+  faint: string;
+  hair: string;
+  /** A 5.5% wash for chips, fields and day pills. */
+  chip: string;
+  accent: string;
+  accentSoft: string;
+  bubbleIn: string;
+  bubbleOut: string;
+  onBubbleOut: string;
+  warn: string;
+  danger: string;
+}
+
+export function palette(): Palette {
+  if (scheme() === "dark") {
+    return {
+      canvas: "#0D0D0D",
+      surface: "#191918",
+      text: "rgba(255,255,255,0.90)",
+      sub: "rgba(255,255,255,0.55)",
+      faint: "rgba(255,255,255,0.34)",
+      hair: "rgba(255,255,255,0.09)",
+      chip: "rgba(255,255,255,0.10)",
+      accent: "#0A84FF",
+      accentSoft: "rgba(10,132,255,0.18)",
+      bubbleIn: "#262625",
+      bubbleOut: "#0A84FF",
+      onBubbleOut: "#101010",
+      warn: "#E0B15A",
+      danger: "#FF6B60",
+    };
+  }
+  return {
+    canvas: "#F2F1EF",
+    surface: "#FBFBFA",
+    text: "rgba(0,0,0,0.88)",
+    sub: "rgba(0,0,0,0.55)",
+    faint: "rgba(0,0,0,0.35)",
+    hair: "rgba(0,0,0,0.07)",
+    chip: "rgba(0,0,0,0.055)",
+    accent: "#0A84FF",
+    accentSoft: "rgba(10,132,255,0.12)",
+    bubbleIn: "#FFFFFF",
+    bubbleOut: "#0A84FF",
+    onBubbleOut: "#FFFFFF",
+    warn: "#A16207",
+    danger: "#D93025",
+  };
+}
+
+/** Faces are near-neutral: a hint of the channel's hue, not a colour block. */
+export function avatarColors(hue: number): { bg: string; fg: string } {
+  return scheme() === "dark"
+    ? { bg: `hsl(${hue} 14% 24%)`, fg: `hsl(${hue} 12% 78%)` }
+    : { bg: `hsl(${hue} 18% 90%)`, fg: `hsl(${hue} 14% 36%)` };
+}
+
+
+/** Hoy's Face Colors: the panel takes a 6% wash of the open channel's hue.
+ * `null` (the list) stays neutral. */
+export function surfaceFor(hue: number | null): string {
+  if (hue === null) return palette().surface;
+  return scheme() === "dark" ? `hsl(${hue} 14% 12%)` : `hsl(${hue} 32% 97.5%)`;
+}

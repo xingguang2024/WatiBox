@@ -1,0 +1,22 @@
+[package]
+name = "watiinbox-native"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+nsh-core = "0.8.1"
+nsh-base = "0.8.1"
+
+# The menu-bar faces: N NSStatusItems, one per channel (macOS only).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+dispatch2 = "0.3"
+objc2-foundation = { version = "0.3", features = ["NSString", "NSGeometry", "NSArray", "NSDictionary", "NSValue", "NSURL", "NSObject", "NSPathUtilities"] }
+objc2-app-kit = { version = "0.3", features = [
+  "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSImage", "NSBezierPath",
+  "NSColor", "NSWindow", "NSScreen", "NSControl", "NSButton", "NSView", "NSCell",
+  "NSResponder",
+] }

@@ -1,0 +1,729 @@
+# MVP 范围：托盘 + Channel 入口 + Chat 对话框
+
+> 基于 [`PRD.md`](./PRD.md) 收敛。**只做 Hoy 的那一层壳**，不做主窗口、搜索、队列、Drop Folder。
+
+## 1. 做什么
+
+| # | 能力 | 说明 |
+| --- | --- | --- |
+| 1 | 托盘常驻 | 一个 menu bar 图标 + 未读数字；左键开/关面板；右键原生菜单（打开 / 退出） |
+| 2 | 全局唤起 | `⌥Space` 从任意 App 打开面板（被占用则提示） |
+| 3 | 面板（Popup） | 392×560，锚定托盘图标下方，失焦自动收起 |
+| 4 | Channel 入口 | 顶部头像条（≤6）+ 频道列表（头像/名字/最后一条/时间/未读） |
+| 5 | Chat 对话框 | 进入频道后：消息流（按时间、日分割）+ 发送状态 + 24h 窗口提示 |
+| 6 | 发消息 | 乐观插入 → PENDING → SENT → DELIVERED；失败可重试（demo 模拟） |
+| 7 | 键盘 | `Esc` 返回列表 / 关闭，`1–6` 直选频道，`↵` 发送，`⇧↵` 换行 |
+
+## 2. 不做什么
+
+主窗口、三栏布局、搜索、队列模式、指派/状态/标签、私密备注、附件与媒体、语音、Drop Folder、多账号、通知、自动更新。
+
+## 3. 界面
+
+```
+┌──────────────────────────────────┐
+│ ●●●  Wati Inbox            3 未读 │  ← 可拖动区（自绘，无交通灯）
+├──────────────────────────────────┤
+│ (A)(J)(R)(M)(D)                  │  ← Channel Rail（头像条）
+├──────────────────────────────────┤
+│ Ana Duarte            12:04  ●2  │
+│ 好的，我把发票再发一遍          │
+├──────────────────────────────────┤
+│ Josh Kim              11:58      │
+│ [图片] 新版本原型              │
+└──────────────────────────────────┘
+```
+
+进入频道后：
+
+```
+┌──────────────────────────────────┐
+│ ‹  Ana Duarte · WhatsApp  剩 11h │
+├──────────────────────────────────┤
+│              好的，发票已重发 ✓✓ │
+│ 收到，我看下                     │
+├──────────────────────────────────┤
+│ [ 给 Ana 回一句…            ] ➤  │
+└──────────────────────────────────┘
+```
+
+## 4. 代码结构
+
+```
+App.tsx                 托盘 + 面板窗口 + 视图切换
+src/state.ts            全局 signal（渠道 / 消息 / 选中 / 草稿）
+src/demo.ts             演示数据与「发送」模拟（后续换真接口）
+src/api.ts              Wati REST 客户端骨架（登录后启用）
+src/format.ts           时间、剩余时长
+src/ui/Avatar.tsx       首字母头像（按名字取色，替代真头像）
+src/ui/ChannelRail.tsx  顶部头像条
+src/ui/ChannelList.tsx  频道列表
+src/ui/Chat.tsx         对话框（头 / 消息 / 输入）
+```
+
+## 5. 验收
+
+- [ ] 点托盘 → 面板出现在图标下方，`Esc`/点别处收起
+- [ ] `⌥Space` 从 Finder 前台唤起，焦点在输入框（列表态）
+- [ ] 点频道进对话，`Esc` 回到列表，再 `Esc` 收起
+- [ ] 发送后 0ms 出现气泡（PENDING），~0.6s 变 SENT，~1.4s 变 DELIVERED
+- [ ] 未读数在托盘、列表、头像条三处一致
+- [ ] 关掉面板再打开，当前频道与草稿还在（signal 在模块级）
+
+## 6. 下一步（不在本次）
+
+1. 接真接口：`src/api.ts` 填 `sendMessage` / `getbyconversation` / `conversations/list`，用一次性 token 导入。
+2. 手写 SignalR 客户端（PRD §8.3），把 demo 的定时器换成真事件。
+3. SQLite 缓存（Rust nshm），解决冷启动与离线。
+
+
+## 7. 实现状态（2026-12-04）
+
+已落地：托盘 + 未读数字、`⌥Space` 唤起、锚定托盘的 392×560 面板、失焦收起、`Esc` 返回/收起、
+频道头像条 + 频道列表（未读/状态/时间）、对话页（日期分割、气泡、发送状态 ✓/✓✓、24h 窗口胶囊）、
+composer（`↵` 发送 / `⇧↵` 换行）、乐观发送 + 定时器模拟回执。
+
+```sh
+nsh run            # 起 macOS 面板（首次编译约 2 分钟）
+nsh check          # TS + cargo check
+nsh test           # 无头：列表 → 进入 Ana 会话
+```
+
+未接：真实接口（`src/api.ts` 只是 seam，UI 仍走 `src/demo.ts`）、SignalR、SQLite、通知、附件。
+
+两个已知取舍：
+
+1. **窗口常驻不关闭**，只 `hide()/show()`。`closeOnBlur` 会真的关窗，进而可能让 app 退出；改用 `focusChange` 手动收起。
+2. **托盘单图标**（NSH `Tray` 只有一个），Hoy 的「一排头像」挪到面板顶部；要做多状态项得写 `NSStatusBar` nshm。
+
+
+## 9. UI 打磨（2026-12-05）
+
+截图：`docs/shots/{list,chat}-{light,dark}.png`，由 `tools/shots.test.tsx` 在 web 宿主上渲染（不打扰桌面）：
+
+```sh
+PATH="/opt/homebrew/opt/llvm/bin:$PATH" \
+  nsh test tools/shots.test.tsx --target web
+```
+
+改动与原因：
+
+1. **表面改成不透明**（`#F6F7F9` / `#1E1E20`）。原来用半透明白，压在窗口的 popover 材质上会变灰，浅色模式像深色。
+2. **主题只有一个真源**（`theme.scheme`）。窗口内容里读 `colorScheme()` 得到的是宿主的值（web 上恒为 dark），必须在 `App` 里读、再往下传；用 `<Each of={[scheme()]}>` 重挂面板，让换主题时整棵子树重算。
+3. **气泡贴底**：`Scroll` 的 `contentStyle` 用 `flexGrow + justifyContent: flex-end`，并在频道或消息数变化时 `scrollToEnd`。之前最后一条被输入框盖住。
+4. **列表行**：未读左侧 3px 竖条 + 未读胶囊；去掉没有图例的状态点；已解决整行降到 0.78 透明度；时间补零（`00:46`）。
+5. **头像条**：未读数改成小圆点（Hoy 的无数字原则），选中用描边。
+6. **头部/底部**：品牌标 + 未读胶囊；底部状态条（`演示数据 · 未连接 Wati` / `⌥Space`）填掉列表的空白。
+
+仍未做：hover 动效细节、`prefers-reduced-motion`、空态（没有频道时）、错误态。
+
+## 10. 对齐 Hoy 的视觉语言（2026-12-05）
+
+取自 gethoy.app 的 `assets/hoy.css`（不是猜的）：
+
+| Token | Hoy | 我们用 |
+| --- | --- | --- |
+| 底色 | `--ph-bg: #f3f3f2`（暖灰） | `#F2F1EF` 画布 / `#FBFBFA` 面板 |
+| 墨色 | `--hi/.88`、`--hi2/.55`、`--hi3/.35` | 同一套三档 alpha |
+| 洗色 | `--ph-chip: rgb(0 0 0 / .055)` | chip / 输入框 / 日期胶囊 |
+| 点缀 | `--fw-acc: #0a82ff`（系统蓝） | `#0A84FF`：未读点、发送键、自己的气泡 |
+| 圆角 | 大（卡片 40+，胶囊全圆） | 面板 16 / 气泡 16（朝向角 6） |
+| 头像 | 真人照片 | 近中性色 initials（`hsl(h 18% 90%)`），等真头像接上 |
+
+规则：**没有品牌绿、没有彩色徽章**。未读只用一个蓝点；强调靠字重和留白；分隔线是 7% 黑的 hairline，从头像右侧起画。
+
+具体改动：
+
+- 列表：删掉绿色未读竖条与数字胶囊，改右侧 6px 蓝点 + 名字加粗；行不再整体压暗（之前 .86 让已读行发灰），只有已解决降到 .66。
+- 对话：自己的气泡从墨黑改为系统蓝（白字），别人是白底 + hairline；气泡朝向角 6px，像原生消息。
+- 头部：去掉品牌标和标题，改成「头像条 + 未读数」；对话头只留返回、24px 头像、名字、渠道、灰色倒计时。
+- 输入框：`5.5%` 洗色圆角 16，聚焦时变白底 + 蓝描边；发送键是 30px 圆形，空态用洗色。
+
+### 10.1 第二轮：Face Colors / 成组 / 过渡
+
+- **Face Colors**：`theme.surfaceFor(hue)`，打开某个频道时面板底色取该频道色相的 3% 洗色（浅色 `hsl(h 32% 97.5%)`，深色 `hsl(h 14% 12%)`）；列表态保持中性。换成真头像后改成从图片取主色。
+- **消息成组**：同一方 5 分钟内、同一天的消息算一组。组内间距 1.5px、组间 5px；每隔组只保留最后一条的时间和回执；圆角按组算 —— 组首保留外侧上圆角 16，其余收成 6，整组贴着一边。
+- **过渡**：列表行 hover（120ms background-color）、输入框聚焦（140ms）、发送键 hover；NSH 只有 `transition*` 与内建 keyframes，没有弹簧 API，更重的动效先不做。
+
+仍缺：真实头像、Hoy 的弹簧手感、空态/加载态。
+
+## 11. 接真实数据（2026-12-05）
+
+**API 主机怎么来的**：`frontEndUrl` 是浏览器应用（nginx，返回 index.html），真正的主机藏在它下发的 `/env-config.js` 里 —— `REACT_APP_API_HOST: https://mt-dev-inbox-server.watiapp.io`。路径是 `/{tenantId}/api/...`，token 走 `Authorization: Bearer`。
+
+**怎么连**：`nsh run` 后在面板底部点「连接 Wati」（或 `⌘⇧I`），把浏览器里 `/api/v1/accounts/auth/profile` 的响应整段粘进去。tenantId 与 token 从 JSON 里取，API host 由 `frontEndUrl` 推出（`-inbox.` → `-inbox-server.`），可在同一张面板里改。
+
+**实现**：
+
+- `src/session.ts`：解析 profile、推导 host、用 `Storage` 存取（**还不是 Keychain**，PRD §12 的欠账）。
+- `src/api.ts`：`/{tenant}/api` + Bearer；401 抛 `UnauthorizedError`，`live.ts` 里刷新一次再重试；20s 超时。
+- `src/live.ts`：`toChannel` / `toMessage` 做防御性映射（字段缺失降级成占位、状态数字与字符串都认、时间支持秒/毫秒/ISO）。
+- `src/actions.ts`：demo 与 live 共用一个发送入口；live 先乐观插入，再用 `localMessageId` 发，成功替换 id，失败标红可重试。
+
+**已验证**：`mt-dev-inbox-server.watiapp.io` 可达；`/100024/api/v1/accounts/auth/gate` 匿名 200；`v3/conversations/list` 与 `whatsapp/sendMessage` 未授权返回 401（路由存在）；映射与时间解析有单测。
+
+**未验证**：带 token 的真实返回结构（聊天里的 token 被安全策略屏蔽，需要你在应用里粘一次）。
+
+**临时替代**：没有 SignalR，列表每 20s 拉一次；打开频道时取一次线程。消息不会自己跳进来，这是下一步。
+
+## 12. 真圆角窗口（2026-12-05）
+
+**症状**：面板是矩形。窗口 `frame:"none"` 仍然是方的，而 `Window` 上的 `backdrop: "popover"` 会把材质铺满整个矩形，卡片自己的 `borderRadius` 只裁切了内部内容，四角被材质填成直角。
+
+**做法**（三层）：
+
+1. 窗口透明：`transparent` + `frame="none"` + `backdrop="none"`。窗口不再自己画背景，四角露出桌面。
+2. 材质下放到卡片：`<View macos={{ backdrop: { material: "popover", blending: "behindWindow", state: "active" } }}>`。`blending` 必须是 `behindWindow`，否则 NSVisualEffectView 采样窗口内部（空的），看起来像一坨纯色。
+3. 卡片 `borderRadius: 16` + `overflow: "hidden"`，内部再叠一层绝对定位的 Face Colors 色层，`opacity: 0.76`（web 目标没有材质，保持 1）。
+
+阴影不用自己画：窗口透明后，AppKit 按内容的 alpha 遮罩算，圆角卡片自然得到圆角阴影。
+
+**怎么验**：`nsh test tools/macshot.test.tsx --target macos`，产出 `docs/shots/mac-list.png` / `mac-chat.png`（2x）。这是唯一能看见真实材质与圆角的办法 —— web 宿主的 `backdrop` 是空实现。
+
+## 13. 多头像菜单栏（nshm，2026-12-05）
+
+NSH 的 `Tray` 是单实例，Hoy 的「一排头像」只能自己开 `NSStatusItem`。新模块 `ext/watiinbox-native/src/menu_faces.rs`：
+
+```ts
+MenuFaces.set("c_ana|152|AD|Ana Duarte\nc_josh|212|JK|Josh Kim")  // 每行一个头像
+MenuFaces.poll()   // "" 或 {"id":"c_ana","x":..,"y":..,"w":..,"h":..}
+MenuFaces.count()  // 菜单栏实际收下的数量
+MenuFaces.clear()
+```
+
+踩过的坑，按重要性：
+
+1. **JS 不在主线程**。第一次 `set` 返回 false（`MainThreadMarker::new()` 为 None），一个状态项都没建。改成用 `dispatch2` 把 AppKit 调用丢到 `DispatchQueue::main()`，再靠 `count()` 回读实际数量。`set` 只能表示「已入队」。
+2. **NSStatusBar 把新项插在最左边**。按列表顺序创建，菜单栏就是反的。改成 `faces.iter().enumerate().rev()` 创建，并把原始索引写进 `button.tag`，点击才回得到正确的频道。
+3. **坐标系**。`NSWindow.frame` 是左下原点，NSH 的 `setBounds` 是主屏左上、y 向下：`y = screenHeight - (frame.y + frame.height)`。
+4. **点击回调不走 JS**：`define_class!` 定义一个 ObjC target，`clicked:` 把 id 与 frame 压进 `Mutex<Vec<String>>`，TS 每 80ms `poll()` 一次。不用 Callback 桥，省掉一类生命周期问题。
+
+视觉：16pt 彩色圆 + 11pt 首字母 + tooltip 显示全名。真的是「圆点 + 标签」，不是 Hoy 那种「字母在圆里」——字母进圆需要 CoreText 把文字画进 NSImage，留给真头像那一步一起做（拿到 `avatar` URL 后直接 `NSImage(data:)`）。
+
+验证：`nsh test tools/mb.test.tsx --target macos` 让应用停留 3 秒，期间 `screencapture -R0,0,1512,40` 抓到菜单栏里 5 个头像（AD/JK/RS/MN/DF）与托盘未读数。点击→面板定位这条链路没有自动化手段，需要人手点一次。
+## 14. 连排 / tooltip / 抖动：做到哪一步（2026-12-05）
+
+三个诉求的实现状态：
+
+| 诉求 | 状态 | 做法 |
+| --- | --- | --- |
+| hover 显示名字 | ✅ 代码完成 | 每个状态项 `button.setToolTip(name)`；与面板里的名字同源 |
+| 新消息抖动 | ✅ 代码完成，未肉眼验证 | `MenuFaces.shake(id, dx)` 重绘该头像并水平偏移；TS 侧 6 帧（0/45/90/135/180/240ms，振幅 ±3 → 0） |
+| 多个头像连成一排 | ⚠️ 回退 | 见下 |
+
+### 连排为什么回退了
+
+第一版把整条 strip 画进**一个** NSStatusItem（20pt 圆、17pt 间距、互相压 3pt，看起来就是一个头像簇）。`count()` 返回 5、窗口正常，但菜单栏里**整条 item 不渲染**——换成 5 个独立 item 就正常。两次复现，原因没定论。
+
+第二版回到 5 个独立 item：`count()` 是 5，apply 里的标题能打出 `5DF`（证明一次 apply 确实拿到了 5 个 face），但截图里只稳定看到最后一个（Diego）。已排除：main 线程（dispatch 生效）、顺序（反向创建）、可变长度、按钮延迟创建（改成两段式仍一样）。
+
+**下一个怀疑对象**：菜单栏空间。这台机器的右上角已有十几个第三方图标，macOS 会把放不下的状态项藏起来。如果是这个原因，`nsh run` 时关掉几个图标就能看到 5 个全都出来。这条我没法自己验——截图只有菜单栏一条，而且应用只活几秒。
+
+如果确实是空间问题，连排方案（单 item 90pt）反而更省地方，值得再试一次。
+
+## 15. 消息模板渲染（2026-12-05）
+
+Wati 把 Meta 的 `components[]` 压平成了 `TemplateData`（前端 `packages/shared/types/template.ts`），客户端按这个形状渲染：
+
+| 区块 | 支持 | 说明 |
+| --- | --- | --- |
+| header.text | ✅ | 加粗标题 |
+| header 图片/视频 | ✅ | 有 `link` 时贴图（`objectFit: cover`），没有时是带类型标签的占位块 |
+| header 文档 | ✅ | 紧凑一行：PDF 角标 + 文件名（第一版做成 96pt 大块，太空，已改） |
+| body | ✅ | `{{1}}` 已由服务端替换，客户端只渲染 |
+| footer | ✅ | 10.5pt 次级墨色 |
+| limitedTimeOffer | ✅ | 琥珀色小胶囊 |
+| buttons | ✅ | 堆叠、分隔线；URL 带 ↗ 且不着色为可点；快捷回复点击后**直接把按钮文案当消息发出**（近似行为，真正的 button payload 回执还没做） |
+| carouselCards | ✅ | 横向滚动，132pt 卡片，第三张露出一点作为可滚动提示 |
+
+数据入口：`Message.template`。`live.ts` 的 `toTemplate()` 防御性提取（`body`/`header`/`buttons`/`carouselCards` 任一存在才认），列表预览用 `body` 兜底。演示数据在 `src/demo.ts` 的 `tpl()`：Ana 一条文档+按钮模板，Josh 一条轮播。
+
+未做：**发送模板**（选模板 → 填变量 → 发）。需要 `GET /api/v1/templates`、变量表单和 24h 窗口的强制切换，PRD FR-8 里有描述。
+
+## 16. 发送模板（2026-12-05）
+
+模板不是走 `sendMessage`，而是 `createNewMessageByIdentifier`——这一条是从前端 saga 里挖出来的（`sendMessageTemplate` → `createNewConversationV2`）。
+
+```
+GET  /api/v1/templates
+POST /api/v1/conversations/createNewMessageByIdentifier?ChannelId=<channelId>
+{
+  "bsuid": "", "channelId": "…", "waid": "+55…", "phone_number": "+55…",
+  "contact_id": "…",
+  "template_name": "<elementName>",
+  "broadcast_name": "<name>_<epoch>",
+  "parameters": "[{\"name\":\"1\",\"value\":\"Ana\"}]",   // 注意是 JSON 字符串
+  "localMessageId": "…"
+}
+```
+
+流程：输入框左下「模板」→ 搜索列表 → 选中后看预览并填变量 → 发送。变量从 body/header 里的 `{{…}}` 提取，未填的保留原样。
+
+未连会话时用 `templates.ts` 里的两条演示模板，发送走 `sendTemplateDemo()`（乐观插入 + 定时回执）。
+
+### 又踩到同一个坑
+
+NSH 是细粒度响应：**组件体里算出来的值不会因为 signal 变化而重算**，只有 JSX 表达式会。模板选择器的 `const current = …` 一开始就是这样，点了没反应；Chat 里的 `const channel = currentChannel()` 更严重——新消息根本不出现。
+
+修法：派生成函数，在 JSX 里调用（`current()`、`rows()`、`channel()!.name`）。这条要写进项目的开发约定，凡是派生状态都用函数而不是常量。
+
+## 17. 模板列表：状态与分类（2026-12-05）
+
+- **分类 chip**：全部 / 营销 / 通知 / 验证 / 其他，取自模板的 `category`（`MARKETING` / `UTILITY` / `AUTHENTICATION`），未知值归到其他。点一下过滤，`全部` 复位。
+- **排序**：已审核靠前，然后按分类顺序（营销 → 通知 → 验证 → 其他），同分类按名称。
+- **状态标记**：非 `APPROVED` 的模板在行尾标「未审核」，仍然可选（WhatsApp 会拒），但不排在前面。
+- 演示数据加了一条营销模板，用来验收过滤。
+
+截图：`docs/shots/template-picker.png`（全部）、`template-filter.png`（只看营销）。
+
+## 18. 列表头：堆叠头像 + hover 名字（2026-12-05）
+
+- 头像改为**堆叠**：每个 28pt，左侧压 6pt（`marginLeft: -6`），外面套 2pt 的面板色描边，`zIndex` 从左往右递减，所以左边的压在右边上——和菜单栏那条一致。
+- **hover 名字**用 NSH 的 `tooltip` 插槽，不是原生 `toolTip`：
+  ```tsx
+  <View tooltip={<Tooltip style={{ backgroundColor: p.text, ... }}><Text>{name}</Text></Tooltip>}>
+  ```
+  原生 tooltip 只是系统灰框，样式不可控，而且截图里拍不到；JSX 气泡能跟主题走（深色药丸 + 反色文字），也能被 `app.hover()` 拍进截图。
+
+验证：`docs/shots/rail-hover.png` —— 悬停 JK 时出现「Josh Kim」气泡。
+
+## 19. 连接失败排查：404 与 400（2026-12-05）
+
+用真实坐席 token 复现后，是两个独立的问题：
+
+**404 —— host 里带了租户。**
+面板把粘贴的 `https://mt-dev-inbox-server.watiapp.io/100110` 当成了 host，请求拼成 `/100110/100110/api/...`，nginx 直接 404（实测：双租户路径 404，单租户 200）。
+修复：`normalizeHost()` 只保留 origin；`loadSession()` 也过一遍，旧会话自动自愈。
+
+**400 —— v3 列表缺必填字段。**
+`ConversationFilterModelV3` 里 `OverallCondition`、`SubConditions` 都是 `[Required]`，只传 `pageSize` 会 400（报错原文：`The SubConditions field is required`）。
+修复的 body：
+
+```json
+{
+  "overallCondition": { "conditions": [{ "type": "filterType", "filterType": 0 }] },
+  "subConditions": [],
+  "pageSize": 50,
+  "olderFirst": false
+}
+```
+
+**顺带对齐的真实字段**（线程接口 `getbyconversation`）：
+
+| 我们原来读 | 真实字段 |
+| --- | --- |
+| `time` / `created` | `timestamp`（秒字符串，如 `1796381958`） |
+| `isOwner` | `owner` |
+| `status`（数字） | `statusString`（`SENT` / `READ` …） |
+| — | `media.fileName`（没正文时用它当摘要） |
+| 自算 24h 窗口 | `replyDeadline`（epoch 秒，服务端权威） |
+
+真实数据验证（tenant 100110）：profile 200、v3 list 200（5 条会话）、thread 200、templates 200。
+
+## 20. 发送附件（2026-12-05）
+
+- 入口：输入框左下「附件」→ `Picker.pickFiles({ maxSize: 8MB })`。
+- 发送：`File.arrayBuffer()` → base64 → `sendMessage` 的 `media: { data, mimeType, fileName, size }`，`type` 由 mime 推（image/video/audio/document）。
+- 超过 8MB 直接拒绝并提示（内联 base64 的实际上限；更大的要走 `uploadChunk` 分片，还没做）。
+- 消息渲染：`Message.file` → `FileCard`（扩展名角标 + 文件名 + 大小），自己和对方两种配色。
+- 演示数据里 Ana 有一条收到的 `price-list-2026.pdf`。
+
+无头测试打不开系统文件框，所以 UI 只验到「文件卡片」这一层；`Picker` 本身要 `nsh run` 才点得到。
+
+## 21. 菜单栏重写：单状态项 + 自定义 NSView（2026-12-05）
+
+**为什么换实现**：`NSStatusBar` 的项间距不可调，5 个独立 item 永远排不出重叠。要堆叠只能一个 item 画整条。
+
+**结构**
+
+```
+NSStatusItem (length = 宽)
+└── button.image = nil
+    └── WatiFaceStrip (NSView, 自定义类)
+        ├── drawRect:     画 5 个圆（hue）+ 白色描边环
+        ├── NSTextField × N  首字母（label，白色粗体 9pt，居中盖在圆上）
+        ├── hitTest:      点击永远归视图自己，标签不吞事件
+        ├── mouseDown:    算落点 → 压入 {id,x,y,w,h}
+        ├── addToolTipRect:owner:userData:  ✅ 每个头像一个 tooltip（owner 是视图自己，
+        │                                   实现 view:stringForToolTip:point:userData:）
+        └── setNeedsDisplay + 偏移        ← 抖动
+```
+
+**关键决定**
+
+- **字母不用 CoreText**：`NSTextField::labelWithString` 当子视图盖在圆上，省掉整套 CFAttributedString/CFDictionary 的 unsafe 管线，而且字体、颜色都是 AppKit 自己渲染的。
+- **`hitTest:` 返回 self**：否则点击落在 label 上，`mouseDown:` 不触发。之前按不到的坑就是这类。
+- **tooltip 放在自定义视图上**（不是 button 上）：每个头像一个 rect，`userData` 传 `index+1`（0 表示无数据）。
+
+**几何**：圆 20pt，间距 18pt（压 2pt），白环 1.5pt；5 个头像总宽 `2*2 + 20 + 18*4 = 96pt`。
+
+**验证**：`screencapture` 在应用运行时抓到菜单栏 —— AD/JK/RS/MN/DF 五个圆叠成一排，首字母清晰。截图 `docs/shots/menu-bar-faces.png`。
+
+**遗留**：NSH 的 `Tray` 在这个版本里没再出现（可能是被挤到屏幕外，或与自定义 item 的插入顺序有关）。托盘上的「退出」菜单因此没有了，下一步给 strip 加右键菜单补上。
+
+## 22. 菜单栏头像的居中与配色（2026-12-05）
+
+- **字母垂直不居中**：`NSTextField` 直接给 20×20 的 frame，字形在框里偏上。改成 `sizeToFit()` 量出文字实际尺寸，再把这块居中放进圆：`y = (22 - textHeight) / 2`。
+- **配色对齐面板**：圆的填充改成 `hsl(h 18% 90%)`、字母 `hsl(h 14% 36%)` —— 就是 `avatarColors()` 里浅色模式那两个值，不再用之前的高饱和 `hsl(h 34% 55%)`。
+
+**顺带发现的真问题**：菜单栏开始溢出（出现 `«` 折叠箭头），我们 96pt 的 strip 会被系统藏起来——这也解释了上一轮「Tray 不见了」。系统不给我们留位置时，状态项不是缩小，而是整个隐藏。要么少放几个头像（3 个约 60pt），要么先清掉几个其它图标。
+
+## 23. 已连接后仍可修改（2026-12-05）
+
+- 底部状态条的右侧不再是只读的「⌥Space」：未连接显示「连接 Wati」，已连接显示「已连接 · 修改」，两者都打开连接面板（`⌘⇧I` 保留）。
+- 面板打开时从 `loadSession()` 回填：host、tenantId、email、token、refreshToken、过期时间。可以直接改其中一项（换 tenant、换 token、改 host）再点「重新连接」。
+- 已连接时按钮文案变成「重新连接」，提示语也跟着变。
+- 重连会走 `connect()`：清空选中、列表、faces 按新会话重建，不会把两个租户的数据混在一起。
+
+截图：`docs/shots/connect-sheet.png`。
+
+## 24. 面板可以拖着走（2026-12-05）
+
+无边框窗口没有标题栏，所以默认拖不动。用 NSH 的拖拽区解决：
+
+```tsx
+<View desktop={{ windowDrag: true }}>   // 列表头 / 对话头
+```
+
+- 按住顶栏（51pt / 50pt 那条）就能移动窗口。
+- 里面的可点元素（头像、返回键）不受影响——框架会保留带 `onPress` 的元素的点击。
+- `maximizable={false}`：双击顶栏不会把浮层「最大化」成怪样子。
+- 位置不持久：每次打开仍回到被点头像下方居中。要「记住拖到的位置」的话，加一个 `manualOrigin` 即可。
+
+## 25. 语音消息（2026-12-05）
+
+NSH 没有录音 API，`objc2-av-foundation` 里 `AVAudioRecorder` 也只有一个空壳（文件 2 行），所以直接用 `msg_send!` 打系统类：
+
+```rust
+let class = AnyClass::get(c"AVAudioRecorder")?;
+let settings: Retained<NSMutableDictionary<NSString, NSNumber>> = NSMutableDictionary::new();
+put("AVFormatIDKey", NSNumber::numberWithInt(1_633_772_320));  // kAudioFormatMPEG4AAC
+put("AVSampleRateKey", NSNumber::numberWithDouble(44_100.0));
+put("AVNumberOfChannelsKey", NSNumber::numberWithInt(1));
+put("AVEncoderAudioQualityKey", NSNumber::numberWithInt(96));
+```
+
+两个坑：
+
+1. **键是字面量**。`AVFormatIDKey` 这些常量在绑定里不存在，得手写字符串——框架比的就是字符串值。
+2. **字典的键是 `&ProtocolObject<dyn NSCopying>`**，不是 `&NSString`：`settings.setObject_forKey(&value, ProtocolObject::from_ref(&*key))`。
+
+`stop()` 直接读文件、手写 base64（没加 crate），返回 `{"data","size","seconds"}`，TS 侧不碰二进制。
+
+**权限**：录音需要 `NSMicrophoneUsageDescription`。打包后的 app 才会有；裸的 dev host 会被系统拒，`start()` 返回 false，输入框显示「无法录音：需要麦克风权限」。
+
+**发送**：`type: "audio"`、`mime: "audio/mp4"`。注意 WhatsApp 的「语音条」要求 ogg/opus，我们录的是 m4a/aac，所以对方收到的是音频文件而不是语音条。要变成真正的语音条，得加一步转码（ffmpeg 或 `AVAssetWriter` 编 opus）。
+
+UI：输入框「语音」→ 红点 + `录音 0:03` + 「停止并发送」→ 气泡是播放键 + 波形条 + 时长。
+
+## 26. 审查后补的功能：列表过滤（2026-12-05）
+
+对照 TeamInbox 的日常操作，最能拉开差距的是**过滤**——没有它，列表只是一个按时间排的流水账。
+
+- 新增 6 个分段：全部(0) / 我的(3) / 未分配(1) / 未读(13) / 待处理(8) / 已解决(9)，数字就是 `ConversationFilterType`。
+- **live**：切换分段 → `filter.set(id)` → effect 触发 `refreshList()`，请求体里的 `filterType` 跟着换。
+- **demo**：`visibleChannels()` 在本地按 `status/unread` 过滤，分段有真实反馈。
+- 头像条保持**全量**（它是快速切人的地方），只有列表跟着过滤。
+
+截图：`docs/shots/list-light.png`（全部）、`list-filter-solved.png`（已解决只剩 Diego）。
+
+### 仍然缺的（按优先级）
+
+| 优先 | 功能 | 接口 |
+| --- | --- | --- |
+| 1 | 指派 / 状态 / 标签 | `ticket/assign`、`ticket/close|pending`、`tags/*` |
+| 2 | 实时 | `/chat`（SignalR），替换 20s 轮询 |
+| 3 | 每个过滤器的未读数 | `v3/conversations/count` |
+| 4 | 联系人侧栏（属性/标签） | `contacts/{id}`、`updateContactCustomParams` |
+| 5 | 搜索 | `v3/conversations/search/list` |
+| 6 | 快捷回复 | `replies/*` |
+| 7 | 消息级操作（引用、回应、重发） | `replyContextId`、`sendReaction`、`resendFailedMessage` |
+| 8 | 分页加载更多 | `continuationToken` / `lastId` |
+
+## 27. 偶现「很大的全黑窗口」（2026-12-05）
+
+没能在本机复现，但从代码里能列出四种会产生这个现象的原因，逐一堵掉：
+
+| 可能原因 | 处理 |
+| --- | --- |
+| `setBounds` 收到 NaN（anchor 字段缺失/异常） | `place()` 用 `Number.isFinite` 兜底 |
+| `displays()` 为空（屏幕休眠/唤醒中）时仍然写 frame | 没有可用屏幕就**不动窗口**，保留原位置 |
+| 某种路径让窗口 frame 变大 | `minSize` / `maxSize` 都锁成 392×560，物理上不可能变大 |
+| 卡片本身没有底色，全靠 0.76 不透明度的色层 + 窗口材质 | 卡片直接 `backgroundColor: surfaceFor(...)`，不透明；删掉那层绝对定位色层 |
+
+最后一条是关键：窗口是 `transparent` 的，之前**唯一的可见像素来自那层半透明色**。只要它没画出来（材质未就绪、布局异常），窗口就是纯黑一大片。现在卡片自带不透明底色，即使材质缺失也只是「少了毛玻璃」，不会变黑。
+
+代价：窗口材质被不透明卡片盖住了，毛玻璃效果实际上没了（圆角还在）。如果更在意外观、愿意承担这个风险，可以改回半透明——但我建议先稳。
+
+## 28. 指派 / 状态（2026-12-05）
+
+清单第 1 项。三个写操作，id 的用法都是从代码里确认过的：
+
+| 动作 | 请求 | id 是什么 |
+| --- | --- | --- |
+| 解决 | `POST /api/v1/ticket/close/{ticketId}` | **ticket id**（后端 `_ticketService.GetById`） |
+| 待处理 | `POST /api/v1/ticket/pending/{ticketId}` | ticket id |
+| 指派 | `POST /api/v1/ticket/assign?agentId={id}` body `{id: ticketId}` | ticket id + 成员 id |
+
+`ticketId` 来自列表接口的 `ticket.id`（之前只映射了 `ticket.status`，已补）。
+
+UI：对话页头部加了一个 `···`，点开是「标记为已解决 / 标记为待处理 / 指派给…」，指派第二步是成员列表（`GET /api/v1/operators`，字段做防御性映射：`id | operatorId | userId`，名字取 `firstName+lastName | fullName | name | email`）。
+
+demo 模式下三个动作都改本地状态，列表过滤能立刻看到效果。
+
+未做：标签、重新打开（`startNewChat` 的 body 还没确认）、未读数、实时。
+
+## 29. 每个过滤分段的未读数（2026-12-05）
+
+- 计数来自 `POST /api/v3/conversations/count`，body 跟列表同构（`overallCondition` + `subConditions`），返回 `{count}`。
+- 六个分段各一次请求；**跟着 20s 轮询走，不跟 channels 变化走**——否则每发一条消息都会打 6 个请求。
+- demo 模式在本地算（`demoCounts()`）：状态/未读直接映射到分段。
+- 数字是独立的 Text 节点（不是拼进 label 的），这样测试还能用 `press("已解决")` 点中，也顺便让数字能用更浅的颜色。
+
+截图：`docs/shots/list-light.png` —— 全部 6 / 我的 5 / 未分配 2 / 未读 2 / 待处理 2 / 已解决 1。
+
+## 30. 联系人侧栏（2026-12-05）
+
+点对话头部的头像/名字打开「客户」面板：头像、名字、号码、自定义属性列表。
+
+- 接口：`GET /api/v1/contacts/{contactId}?ChannelId={channelId}`。
+- 字段防御性映射：名字取 `firstName + lastName`，退回 `name`；号码取 `phone` / `wAid` / 频道里存的 waid；属性取 `customParams[{name,value,displayValue}]`。
+- 号码掩码由服务端处理，客户端只显示收到的内容——不做任何脱敏猜测。
+- demo 模式给一组固定属性（plan / city / language / channel / status），用来验证布局。
+
+截图：`docs/shots/contact-sheet.png`。
+
+## 31. SignalR（2026-12-05）
+
+没有用 `@microsoft/signalr`（也不该在 TSX 里引 npm），而是手写一个最小客户端——Web 端本来就是 `skipNegotiation: true` 直连 WebSocket，省掉 `/negotiate`。
+
+```
+wss://<host>/<tenant>/chat?sessionId=<uuid>&clientType=web&access_token=<jwt>
+握手  → {"protocol":"json","version":1}\u001e      ← {}\u001e
+事件  ← {"type":1,"target":"sendTextMessage","arguments":[…]}
+心跳  → {"type":6}\u001e 每 15s（服务端 KeepAliveInterval 就是 15s）
+关闭  ← {"type":7}（按服务端意思重连，不当作正常退出）
+```
+
+**事件处理策略：不做逐条 patch，做合并刷新。**
+服务端的 `sendTextMessage` 是位置参数（`id, name, message, timestamp`），字段含义没有契约；与其猜，不如在一批事件到达后重新取数据：
+
+- 600ms 内的同类事件合并成一次
+- 总是刷新列表
+- 只有当事件参数里出现**当前打开的会话 id** 时，才顺带刷新线程
+
+这样即使服务端改了 payload，也只是多一次刷新，不会显示错数据。
+
+**降级**：列表轮询保留。连上 hub 时降到 60s（仅作兜底），断开时回到 20s。`AuthError` / `logout` 会先试 `refreshToken`，拿到新 token 就用它重连，否则停掉。
+
+**可测的部分**：把 hub URL 和 0x1E 分包抽成纯函数（`chatUrl` / `splitFrames`），加了 3 个单测——分包包括「不完整尾巴留到下一帧」和「空记录丢弃」。
+
+未验证：真实握手。需要有效 token（上一个已过期）。
+
+## 32. 文件拖进对话（2026-12-05）
+
+拖放事件给的**不是 `File`，是 `file:` URL**（实测：`files: []`、`uris: ["file:///tmp/x.pdf"]`）。TS 没有文件读取能力，所以加了一个 nshm：
+
+```rust
+#[module] impl Files { pub fn read(uri: String) -> String }  // {"data","size","name"}，base64
+```
+
+- `file://` 前缀 + `%20` 转义在 Rust 里还原（`util::file_path`）。
+- base64 抽到 `util.rs`，语音和文件共用。
+- TS 侧 `files.ts` 按扩展名猜 mime（图片/PDF/Office/音视频常见项，其余 `application/octet-stream`）。
+
+**交互**：拖进对话区 → 虚线高亮层「松手发送 · 对方名字」→ 松手逐个发送。优先用事件里的 `File` 对象（应用内拖拽），没有就走 `Files.read`（Finder 拖拽）。
+
+**验收**：`tools/drop.test.tsx` 真的把一个 69 字节的 PDF 拖进 Josh 的对话，断言出现文件名和 `69 B`：
+
+```sh
+printf '%%PDF-1.4…' > /tmp/wati-drop-test.pdf
+nsh test tools/drop.test.tsx   # 1 passed
+```
+
+（这个测试依赖 `/tmp/wati-drop-test.pdf` 存在，属于本地验收脚本，不是 CI 用例。）
+
+## 33. 标签 / 搜索 / 快捷回复 / 引用·回应·重发 / 分页（2026-12-05）
+
+### 标签
+| 动作 | 接口 |
+| --- | --- |
+| 读 | `GET /api/v1/tags/{conversationId}` |
+| 加 | `POST /api/v1/tags/create` `{tagName, conversationId}` |
+| 删 | `DELETE /api/v1/tags/delete?id=&conversationId=` |
+
+`request()` 加了 `DELETE`。UI 在「处理会话」面板里：已有标签是胶囊 + ✕，下面一个输入框回车即加。
+
+### 搜索
+`POST /api/v3/conversations/search/list`，body 是列表那套过滤器加 `searchString` 和 `filterChannelIds`。后者是 `[Required]`，我们手里没有频道 id，所以传 `[]`；**如果服务端拒绝空数组，会退到本地按名字/号码过滤**——两条路都在 `runSearch()` 里。列表顶部加了搜索框，点结果会自动清空搜索并打开会话。
+
+### 快捷回复
+`POST /api/v1/replies`（body `{pageSize, olderFirst}`）。字段名不确定，`asReply()` 依次试 `text/message/body/content`、`name/title/shortcut`，读不到就丢弃这条。输入框「快捷」打开列表，点一条填进草稿。
+
+### 引用 / 回应 / 重发
+右键消息 → 原生菜单（`Menu.popup`）：
+
+```
+引用        → 草稿上方出现引用条，发送时带 replyContextId
+👍 ❤️ 😄   → sendReaction?ChannelId=  {emoji, messageId, conversationId, waId, from, isOwner}
+重发        → 只在发送失败的条上出现，resendFailedMessage?messageId=
+移除回应    → emoji 传空串
+```
+
+`from` 暂时传 `null`——Web 端传的是整个 `currentUser` 对象，我们还没有等价物。**这一项没验过，可能被服务端拒绝。**
+
+### 分页
+- 线程：`getbyconversation` 的 `lastId` = 当前最早一条的 id，往上翻 30 条，「更早的消息」按钮出现在顶部。
+- 列表：记住 `continuationToken`，底部出现「加载更多」。
+
+### 顺带修掉的真 bug
+`Composer` 里 `const canSend = draft().trim().length > 0;` 是组件体常量——只算一次，发送按钮永远停在禁用色。改成函数 `canSend()`。这正是 §27 记过的那条坑，自己又踩了一次。
+
+### 测到的
+```
+✓ search narrows the list
+✓ a saved reply lands in the composer（面板打开 → 选一条 → 面板关闭）
+✓ quoting a message shows it above the composer（走 menu()，断言 ["引用","👍","❤️","😄"]）
+✓ a tag can be added from the actions sheet
+```
+截图：`docs/shots/search.png`、`replies.png`、`tags.png`。
+
+**没测到的**：服务端的标签增删、搜索、分页、回应——都缺有效 token。另外测试引擎无法往多行 `Input` 里输入（`type`/`paste` 都是静默无效果），所以「快捷回复填进草稿」这半段没有自动化断言。
+
+## 34. 动效（2026-12-05）
+
+NSH 的过渡是真 CSS：`transitionProperty` / `transitionDuration` / `transitionTimingFunction`（支持 `spring(stiffness, damping)`）。没有 `@keyframes`，所以循环动画（脉冲、闪光）做不了——只能做「状态之间」的过渡。
+
+`src/motion.ts` 是唯一词表：
+
+```ts
+MOTION = { fast: 110, base: 170, slow: 240, ease: "cubic-bezier(0.2, 0.8, 0.2, 1)" }
+
+appears(delay = 16)  // 首帧 false、下一帧 true
+enter(shown, dy)     // opacity + translateY + 过渡三件套
+tint                 // 背景/透明度的指针过渡
+```
+
+`appears()` 存在的理由：**过渡需要两个帧**。组件一挂载就是终态，就没有起点可动。所以先渲染成 `opacity 0 / translateY 14`，下一帧再翻成终态。
+
+### 用在哪
+
+| 位置 | 动效 |
+| --- | --- |
+| 打开会话 | 整块 `opacity` + `translateY(10px)` 上浮（`slow`） |
+| 四个浮层（快捷回复 / 处理会话 / 联系人 / 模板） | 同样的上浮 14px |
+| 引用条 | 选「引用」后从 6px 处滑入 |
+| 菜单栏边的头像轨 | hover 放大 1.12 + 负 margin 收紧堆叠，按下缩到 0.95 |
+| 列表行 | hover 变色、按下 `accentSoft` |
+| 过滤胶囊 | hover 1.04 / 按下 0.96 |
+| 发送键 | 可用时 hover 1.07、按下 0.93，颜色同时过渡 |
+| 处理面板的行、头部 ‹ 与 ··· | 背景过渡 + ‹/··· 统一成 24pt 圆 |
+
+### 一条回归测试
+
+```ts
+expect(app.viewStyle("id:chat-drop")?.effectiveOpacity).toBe(1);
+expect(app.viewStyle("id:reply-sheet")?.effectiveOpacity).toBe(1);
+```
+
+`appears()` 要是没翻成 true，浮层会永远停在 `opacity: 0`——**看不见但挡住整个面板**。这个 bug 很难靠肉眼发现，所以拿测试钉住。
+
+### 踩到的坑
+
+`transitionProperty: "transform, opacity, margin"` 被驱动直接判无效（`invalid value for style`）——`margin` 不是可过渡属性。逗号列表只认真正能过渡的那些。
+
+### 还没做的
+
+- **单条消息的入场**：`Each` 的渲染回调里不能安全地建 signal（每次重渲染都会新建），要有 per-item 的挂载钩子才行。现在新消息是直接出现的。
+- **列表错峰入场**、脉冲红点、骨架微光：都需要 keyframes，这套渲染层给不了。
+
+## 35. 面板开合动效（2026-12-05）
+
+`Window.show()` / `hide()` 没有动画参数，所以「窗口淡入」只能自己做：
+
+```ts
+const panelShown = signal(true);   // 初始 true：窗口启动就是开着的
+
+showPanel: w.show(); w.focus();
+           setTimeout(() => panelShown.set(true), 16);   // 一帧后再翻，否则没有起点
+
+hidePanel: panelShown.set(false);
+           setTimeout(() => w.hide(), MOTION.fast + 40);  // 让淡出跑完再收窗
+```
+
+卡片：`opacity 0 → 1`、`scale(0.975) → 1`、`translateY(-5px) → 0`，`transformOrigin: top center`——从菜单栏底下"落"下来。
+
+### 两个必须处理的边角
+
+1. **隐藏的窗口不渲染**。`w.show()` 之后视图还是关闭态，必须先显示、再翻状态；`showPanel` 里的 16ms 就是干这个的。
+2. **`w.hide()` 会打断过渡**。所以隐藏要延后到淡出结束（`fast + 40`），并且用 `hideTimer` + `panelOpen` 双重判断，防止 150ms 内又被点开。
+
+### 回归测试
+
+```ts
+expect(app.viewStyle("id:panel-card")?.effectiveOpacity).toBe(1);
+```
+
+`panelShown` 初始值要是写成 `false`，整个 app 在第一次点菜单栏之前是**全透明但可点**的。截图会是一片空白，测试也会全挂——这条把它钉死。
+
+未验证：真实点菜单栏的开合观感。这条路径是原生的（`onTrayClick`），测试里够不到。
+
+## 36. 审查（2026-12-05 晚）
+
+扫全部 41 个源文件、跑 clippy、逐条核对计时器与 promise。没有 TODO / `console.log` / `any`；Rust `src/` 零 clippy 警告。修掉三个真问题：
+
+### 分页吞掉第一页
+
+`loadMoreList()` 走的是 `mergeChannels()`，而它是**替换**语义（`replaceChannels(list.map(...))`）。加载第二页 = 第一页消失。线上表现是「点加载更多，列表变短」。
+
+```ts
+// state.ts
+export function appendChannels(list: Channel[]): void {
+  const existing = channels();
+  const known = new Set(existing.map((c) => c.id));
+  const added = list.filter((row) => !known.has(row.id));
+  if (added.length > 0) replaceChannels([...existing, ...added]);
+}
+```
+
+两种语义现在有各自的函数，`src/state.test.ts` 各一条用例。
+
+### 四个 `void promise` 没有 catch
+
+`void loadOlder()` / `void reactTo(...)` / `void loadMoreList()` / `void removeTag(...)`：`void` 丢掉的是返回值，不是异常。全部补 `.catch()`，并接到已有的错误行上。
+
+### 断线不清会话状态
+
+`disconnect()` 漏了 `tags` / `replies` / `quote` / `hasOlder` / `listToken` / `searchHits`，换账号会看到上一个人的数据。抽出 `resetSessionState()`，`connect()` 与 `disconnect()` 共用。
+
+### 顺带确认
+
+菜单栏右键菜单（打开收件箱 / 退出）已经在 `Tray.set({ menu })` 里，之前记的「没有退出入口」已解决。
+
+## 37. 真实环境冒烟（2026-12-05 23:00）
+
+用一个有效坐席 token（tenant 100110）跑了一轮。**只做读取和可回滚的写入**——发送类会真的发到客户手机上，没碰。
+
+| 接口 | 结果 |
+| --- | --- |
+| `POST /api/v1/accounts/auth/profile` | 200 |
+| `POST /api/v3/conversations/list` | 200，行里带 `channelId`/`avatar`/`tags`/`ticket`/`whatsappId` |
+| `POST /api/v3/conversations/count` | 200，`{"count":94}` |
+| `POST /api/v1/conversations/getbyconversation/{id}` | 200，`result.items` |
+| `POST /api/v1/replies` | 200，`{items:[{id,name,text,media}]}` |
+| `GET /api/v1/operators` | 200，74 条 |
+| `GET /api/v1/contacts/{id}?ChannelId=` | 200，`firstName`/`fullName`/`phone` |
+| `GET /api/v1/tags/{id}` | 200，`result` 是数组 |
+| `POST /api/v1/tags/create` | 200，返回**整条会话的新标签列表** |
+| `DELETE /api/v1/tags/delete?id=&conversationId=` | 200，紧接着 GET 确认已移除 |
+| `POST /api/v3/conversations/search/list` | **`filterChannelIds: []` 返回空数组**；传真实 channelId 才有结果 |
+| SignalR `wss://…/100110/chat?clientType=web` | **握手成功**，`{}` 回执后立即收到 `changeOperatorOnlineStatus` |
+
+### 两个由此修掉的问题
+
+1. **搜索形同虚设**：`filterChannelIds` 是过滤器，传空数组匹配不到任何东西——它不是「全部频道」。改成从已加载会话里收集去重的 `channelId`（`knownChannelIds()`），没有 id 时直接走本地过滤，不发这次注定为空的请求。
+2. **`avatar` 字段名之前的判断是错的**：它一直在列表行里，只是这批数据全为 `null`。真头像的路是通的，缺的是有值的数据。
+
+### 仍未验证
+
+发文本 / 发文件 / 发语音 / 发模板 / 回应 / 重发 / 工单三件套 / 往上翻历史——都需要一个不会打扰真人的测试会话。
