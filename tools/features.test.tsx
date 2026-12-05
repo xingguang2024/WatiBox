@@ -96,6 +96,8 @@ test("switching the language redraws the panel", async () => {
 
   await app.press("id:settings-button");
   await app.wait(200);
+  await app.press("id:language-select");
+  await app.wait(150);
   await app.press("简体中文");
   await app.wait(200);
 

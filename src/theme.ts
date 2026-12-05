@@ -96,10 +96,39 @@ export function palette(): Palette {
 }
 
 /** Faces are near-neutral: a hint of the channel's hue, not a colour block. */
-export function avatarColors(hue: number): { bg: string; fg: string } {
+function avatarNumbers(hue: number): { bg: [number, number, number]; fg: [number, number, number] } {
   return scheme() === "dark"
-    ? { bg: `hsl(${hue} 14% 24%)`, fg: `hsl(${hue} 12% 78%)` }
-    : { bg: `hsl(${hue} 18% 90%)`, fg: `hsl(${hue} 14% 36%)` };
+    ? { bg: [hue, 14, 24], fg: [hue, 12, 78] }
+    : { bg: [hue, 18, 90], fg: [hue, 14, 36] };
+}
+
+const hsl = (t: [number, number, number]) => `hsl(${t[0]} ${t[1]}% ${t[2]}%)`;
+
+export function avatarColors(hue: number): { bg: string; fg: string } {
+  const n = avatarNumbers(hue);
+  return { bg: hsl(n.bg), fg: hsl(n.fg) };
+}
+
+/** The same two colours as hex — the menu bar's AppKit view cannot read `hsl()`. */
+export function avatarColorsHex(hue: number): { bg: string; fg: string } {
+  const n = avatarNumbers(hue);
+  return { bg: hslToHex(n.bg), fg: hslToHex(n.fg) };
+}
+
+function hslToHex([h, sPercent, lPercent]: [number, number, number]): string {
+  const s = sPercent / 100;
+  const l = lPercent / 100;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const hp = (((h % 360) + 360) % 360) / 60;
+  const x = c * (1 - Math.abs((hp % 2) - 1));
+  const [r, g, b] =
+    hp < 1 ? [c, x, 0] : hp < 2 ? [x, c, 0] : hp < 3 ? [0, c, x] : hp < 4 ? [0, x, c] : hp < 5 ? [x, 0, c] : [c, 0, x];
+  const m = l - c / 2;
+  const to = (v: number) =>
+    Math.round(Math.min(1, Math.max(0, v + m)) * 255)
+      .toString(16)
+      .padStart(2, "0");
+  return `#${to(r)}${to(g)}${to(b)}`;
 }
 
 

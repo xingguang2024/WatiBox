@@ -12,15 +12,15 @@
 
 | 能力 | 状态 | 说明 |
 | --- | --- | --- |
-| 菜单栏堆叠头像 | ✅ | 单个 `NSStatusItem` + 自定义 `NSView` 画整条 strip，字母用 `NSTextField` |
+| 菜单栏堆叠头像 | ✅ | 单个 `NSStatusItem`：图标 + 5 个头像 + 未读数都在同一条 strip 里 |
 | 头像 hover 显示名字 | ✅ | `addToolTipRect`，不用 `NSTrackingArea`（会整项消失） |
 | 新消息头像抖动 | ✅ | `MenuFaces.shake(id, dx)` 逐帧重绘 |
-| 菜单栏右键菜单 | ✅ | 打开收件箱 / 退出 |
+| 菜单栏右键菜单 | ✅ | `Menu.popup` 弹出：打开收件箱 / 退出 |
 | 面板居中于头像下方 | ✅ | `x = anchor.center - 392/2`，并夹在屏幕内 |
 | 面板可拖拽 | ✅ | `desktop={{ windowDrag: true }}` |
 | 面板开合动效 | ✅ | 卡片 `opacity + scale + translateY`，隐藏延后 150ms |
 | 设置面板 | ✅ | 齿轮按钮（右下角）打开：语言 / 主题 / Wati token，存 `Storage` |
-| 语言 | ✅ | 与 Web 端同 8 种（en/es/pt/简繁/de/id/ar），**默认英文**，阿拉伯语镜像布局 |
+| 语言 | ✅ | 8 种（en/es/pt/简繁/de/id/ar），**默认英文**，下拉选择，阿拉伯语镜像布局 |
 | 主题 | ✅ | 跟随系统 / 明亮 / 暗黑，手动选择后不再跟随系统 |
 | 全局快捷键 | ⏳ | 见 `docs/PRD.md`；未接 |
 

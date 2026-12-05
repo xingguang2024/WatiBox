@@ -19,8 +19,8 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{define_class, msg_send, AllocAnyThread, DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
-    NSBezierPath, NSColor, NSEvent, NSFont, NSScreen, NSStatusBar, NSStatusItem, NSTextAlignment,
-    NSTextField, NSToolTipTag, NSTrackingArea, NSTrackingAreaOptions, NSView,
+    NSBezierPath, NSColor, NSEvent, NSEventType, NSFont, NSScreen, NSStatusBar, NSStatusItem,
+    NSTextAlignment, NSTextField, NSToolTipTag, NSTrackingArea, NSTrackingAreaOptions, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
 
@@ -28,6 +28,10 @@ const DIAMETER: f64 = 20.0;
 const PITCH: f64 = 19.0;
 const PAD: f64 = 2.0;
 const HEIGHT: f64 = 22.0;
+/// The tray glyph sits in the same item, to the left of the faces.
+const ICON: f64 = 20.0;
+/// Width the unread count takes when it is there.
+const UNREAD: f64 = 15.0;
 
 #[derive(Clone)]
 struct Face {
@@ -35,11 +39,18 @@ struct Face {
     hue: f64,
     initial: String,
     name: String,
+    /// Circle fill and label ink, as the panel's avatarColors() computed them.
+    bg: (f64, f64, f64),
+    fg: (f64, f64, f64),
 }
 
 impl Face {
     fn signature(&self) -> String {
-        format!("{}|{:.0}|{}|{}", self.id, self.hue, self.initial, self.name)
+        format!(
+            "{}|{:.0}|{}|{}|{:.3},{:.3},{:.3}|{:.3},{:.3},{:.3}",
+            self.id, self.hue, self.initial, self.name, self.bg.0, self.bg.1, self.bg.2, self.fg.0,
+            self.fg.1, self.fg.2
+        )
     }
 }
 
@@ -48,14 +59,14 @@ static CLICKS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static COUNT: AtomicU32 = AtomicU32::new(0);
 
 fn face_x(index: usize) -> f64 {
-    PAD + index as f64 * PITCH
+    PAD + ICON + index as f64 * PITCH
 }
 
-fn width_for(count: usize) -> f64 {
+fn width_for(count: usize, unread: u32) -> f64 {
     if count == 0 {
         0.0
     } else {
-        PAD * 2.0 + DIAMETER + PITCH * (count as f64 - 1.0)
+        PAD * 2.0 + ICON + DIAMETER + PITCH * (count as f64 - 1.0) + if unread > 0 { UNREAD } else { 0.0 }
     }
 }
 
@@ -63,11 +74,45 @@ fn index_at(x: f64, count: usize) -> Option<usize> {
     if count == 0 {
         return None;
     }
-    let index = ((x - PAD) / PITCH).floor();
+    let index = ((x - PAD - ICON) / PITCH).floor();
     if index < 0.0 || index as usize >= count {
         None
     } else {
         Some(index as usize)
+    }
+}
+
+/// The tray glyph from `assets/tray.svg`: a rounded speech bubble, a tail and
+/// three dots, drawn in label colour so it follows the menu bar's appearance.
+fn draw_icon() {
+    let x0 = PAD + 1.0;
+    let y0 = (HEIGHT - 18.0) / 2.0;
+
+    let ink = NSColor::labelColor();
+    ink.setStroke();
+    ink.setFill();
+
+    let body = NSRect::new(
+        NSPoint::new(x0 + 1.25, y0 + 4.75),
+        NSSize::new(15.5, 10.0),
+    );
+    let bubble = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(body, 1.75, 1.75);
+    bubble.setLineWidth(1.4);
+    bubble.stroke();
+
+    let tail = NSBezierPath::bezierPath();
+    tail.moveToPoint(NSPoint::new(x0 + 8.6, y0 + 4.75));
+    tail.lineToPoint(NSPoint::new(x0 + 5.2, y0 + 2.25));
+    tail.lineToPoint(NSPoint::new(x0 + 5.2, y0 + 4.75));
+    tail.closePath();
+    tail.fill();
+
+    for cx in [5.5, 9.0, 12.5] {
+        let dot = NSRect::new(
+            NSPoint::new(x0 + cx - 1.0, y0 + 9.75 - 1.0),
+            NSSize::new(2.0, 2.0),
+        );
+        NSBezierPath::bezierPathWithOvalInRect(dot).fill();
     }
 }
 
@@ -93,6 +138,8 @@ define_class!(
             let faces = self.ivars().faces.borrow();
             let shake = self.ivars().shake.get();
 
+            draw_icon();
+
             for (index, face) in faces.iter().enumerate() {
                 let dx = match shake {
                     Some((i, offset)) if i == index => offset,
@@ -103,9 +150,8 @@ define_class!(
                     NSSize::new(DIAMETER, DIAMETER),
                 );
 
-                // Same values as the panel's avatarColors(): hsl(h 18% 90%).
-                let (r, g, b) = hsl_to_rgb(face.hue, 0.18, 0.90);
-                NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, 1.0).setFill();
+                // The panel's own avatar colours, handed in by the TS side.
+                NSColor::colorWithSRGBRed_green_blue_alpha(face.bg.0, face.bg.1, face.bg.2, 1.0).setFill();
                 NSBezierPath::bezierPathWithOvalInRect(rect).fill();
 
                 // Ring in the menu bar's colour: overlapping faces stay apart.
@@ -135,6 +181,29 @@ define_class!(
         fn mouse_down(&self, event: &NSEvent) {
             let point = self.convertPoint_fromView(event.locationInWindow(), None);
             let count = self.ivars().faces.borrow().len();
+            let (base_x, base_y, h) = self.origin();
+
+            let push = |id: &str, x: f64, w: f64| {
+                if let Ok(mut queue) = CLICKS.lock() {
+                    queue.push(format!(
+                        r#"{{"id":{},"x":{x:.1},"y":{base_y:.1},"w":{w:.1},"h":{h:.1}}}"#,
+                        json_string(id)
+                    ));
+                }
+            };
+
+            // Secondary click: TS pops the app menu under the strip.
+            if event.r#type() == NSEventType::RightMouseDown {
+                push("menu", base_x, 0.0);
+                return;
+            }
+
+            // The glyph on the left opens the panel without picking a channel.
+            if point.x < PAD + ICON {
+                push("tray", base_x, ICON);
+                return;
+            }
+
             let Some(index) = index_at(point.x, count) else {
                 return;
             };
@@ -142,28 +211,7 @@ define_class!(
                 return;
             };
 
-            let mut x = 0.0f64;
-            let mut y = 0.0f64;
-            let mut h = 0.0f64;
-            if let (Some(window), Some(mtm)) = (self.window(), MainThreadMarker::new()) {
-                let frame = window.frame();
-                let screen_h = NSScreen::screens(mtm)
-                    .iter()
-                    .next()
-                    .map(|screen| screen.frame().size.height)
-                    .unwrap_or(0.0);
-                x = frame.origin.x + face_x(index);
-                // AppKit is bottom-left; NSH's bounds are top-left, y down.
-                y = screen_h - (frame.origin.y + frame.size.height);
-                h = frame.size.height;
-            }
-
-            if let Ok(mut queue) = CLICKS.lock() {
-                queue.push(format!(
-                    r#"{{"id":{},"x":{x:.1},"y":{y:.1},"w":{DIAMETER:.1},"h":{h:.1}}}"#,
-                    json_string(&id)
-                ));
-            }
+            push(&id, base_x + face_x(index), DIAMETER);
         }
 
         #[unsafe(method(view:stringForToolTip:point:userData:))]
@@ -188,6 +236,25 @@ define_class!(
 );
 
 impl StripView {
+    /// The strip in NSH's bounds: x of its left edge, y of its bottom, height.
+    fn origin(&self) -> (f64, f64, f64) {
+        let (Some(window), Some(mtm)) = (self.window(), MainThreadMarker::new()) else {
+            return (0.0, 0.0, HEIGHT);
+        };
+        let frame = window.frame();
+        let screen_h = NSScreen::screens(mtm)
+            .iter()
+            .next()
+            .map(|screen| screen.frame().size.height)
+            .unwrap_or(0.0);
+        // AppKit is bottom-left; NSH's bounds are top-left, y down.
+        (
+            frame.origin.x,
+            screen_h - (frame.origin.y + frame.size.height),
+            frame.size.height,
+        )
+    }
+
     fn new(mtm: MainThreadMarker, frame: NSRect) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(StripIvars {
             faces: RefCell::new(Vec::new()),
@@ -197,11 +264,11 @@ impl StripView {
         unsafe { msg_send![super(this), initWithFrame: frame] }
     }
 
-    fn render(&self, mtm: MainThreadMarker, faces: Vec<Face>) {
+    fn render(&self, mtm: MainThreadMarker, faces: Vec<Face>, unread: u32) {
         let count = faces.len();
         let frame = NSRect::new(
             NSPoint::new(0.0, 0.0),
-            NSSize::new(width_for(count), HEIGHT),
+            NSSize::new(width_for(count, unread), HEIGHT),
         );
         self.setFrame(frame);
 
@@ -214,9 +281,9 @@ impl StripView {
         for (index, face) in faces.iter().enumerate() {
             let label = NSTextField::labelWithString(&NSString::from_str(&face.initial), mtm);
             label.setFont(Some(&NSFont::boldSystemFontOfSize(9.0)));
-            // hsl(h 14% 36%), the ink the panel puts on its avatars.
-            let (lr, lg, lb) = hsl_to_rgb(face.hue, 0.14, 0.36);
-            label.setTextColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(lr, lg, lb, 1.0)));
+            label.setTextColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(
+                face.fg.0, face.fg.1, face.fg.2, 1.0,
+            )));
             label.setAlignment(NSTextAlignment::Center);
             // Measure the text, then centre that box in the circle: a 20pt-tall
             // text field puts the glyphs off-centre.
@@ -228,6 +295,25 @@ impl StripView {
                     (HEIGHT - text_size.height) / 2.0,
                 ),
                 text_size,
+            ));
+            self.addSubview(&label);
+            labels.push(label);
+        }
+
+        // The unread count rides at the end, in the menu bar's own ink.
+        if unread > 0 && count > 0 {
+            let label = NSTextField::labelWithString(&NSString::from_str(&unread.to_string()), mtm);
+            label.setFont(Some(&NSFont::boldSystemFontOfSize(10.0)));
+            label.setTextColor(Some(&NSColor::labelColor()));
+            label.setAlignment(NSTextAlignment::Left);
+            label.sizeToFit();
+            let size = label.frame().size;
+            label.setFrame(NSRect::new(
+                NSPoint::new(
+                    face_x(count - 1) + DIAMETER + 3.0,
+                    (HEIGHT - size.height) / 2.0,
+                ),
+                size,
             ));
             self.addSubview(&label);
             labels.push(label);
@@ -266,24 +352,27 @@ thread_local! {
 }
 
 pub fn set(spec: String) -> bool {
-    let faces = parse(&spec);
+    let (faces, unread) = parse(&spec);
 
     if let Ok(mut ids) = IDS.lock() {
         *ids = faces.iter().map(|f| f.id.clone()).collect();
     }
 
-    let signature: String = faces.iter().map(Face::signature).collect::<Vec<_>>().join("\n");
+    let signature: String = format!(
+        "u{unread}\n{}",
+        faces.iter().map(Face::signature).collect::<Vec<_>>().join("\n")
+    );
 
     DispatchQueue::main().exec_async(move || {
         if let Some(mtm) = MainThreadMarker::new() {
-            apply(mtm, faces, signature);
+            apply(mtm, faces, unread, signature);
         }
     });
 
     true
 }
 
-fn apply(mtm: MainThreadMarker, faces: Vec<Face>, signature: String) {
+fn apply(mtm: MainThreadMarker, faces: Vec<Face>, unread: u32, signature: String) {
     STRIP.with(|cell| {
         let mut slot = cell.borrow_mut();
 
@@ -301,7 +390,7 @@ fn apply(mtm: MainThreadMarker, faces: Vec<Face>, signature: String) {
             return;
         }
 
-        let width = width_for(faces.len());
+        let width = width_for(faces.len(), unread);
         let item = NSStatusBar::systemStatusBar().statusItemWithLength(width);
         let Some(button) = item.button(mtm) else {
             return;
@@ -339,7 +428,7 @@ fn apply(mtm: MainThreadMarker, faces: Vec<Face>, signature: String) {
         button.setImage(None);
         button.setTitle(&NSString::from_str(""));
         button.addSubview(&view);
-        view.render(mtm, faces.clone());
+        view.render(mtm, faces.clone(), unread);
 
         COUNT.store(faces.len() as u32, Ordering::Relaxed);
         *slot = Some(Strip { item, view, faces, signature });
@@ -400,41 +489,44 @@ pub fn clear() {
     });
 }
 
-fn parse(spec: &str) -> Vec<Face> {
-    spec.lines()
-        .filter(|line| !line.trim().is_empty())
-        .filter_map(|line| {
-            let mut parts = line.split('|');
-            let id = parts.next()?.trim().to_owned();
-            let hue = parts.next().and_then(|v| v.trim().parse::<f64>().ok()).unwrap_or(200.0);
-            let initial = parts.next().unwrap_or("").trim().chars().take(2).collect::<String>();
-            let name = parts.next().unwrap_or("").trim().to_owned();
-            if id.is_empty() {
-                None
-            } else {
-                Some(Face { id, hue, initial, name })
-            }
-        })
-        .collect()
+/// `unread=N` on its own line, then one `id|hue|initial|name|bghex|fghex` per face.
+fn parse(spec: &str) -> (Vec<Face>, u32) {
+    let mut unread = 0u32;
+    let mut faces = Vec::new();
+
+    for line in spec.lines().filter(|line| !line.trim().is_empty()) {
+        if let Some(value) = line.trim().strip_prefix("unread=") {
+            unread = value.trim().parse::<u32>().unwrap_or(0);
+            continue;
+        }
+
+        let mut parts = line.split('|');
+        let Some(id) = parts.next().map(|v| v.trim().to_owned()) else {
+            continue;
+        };
+        if id.is_empty() {
+            continue;
+        }
+        let hue = parts.next().and_then(|v| v.trim().parse::<f64>().ok()).unwrap_or(200.0);
+        let initial = parts.next().unwrap_or("").trim().chars().take(2).collect::<String>();
+        let name = parts.next().unwrap_or("").trim().to_owned();
+        let bg = parts.next().map(hex_rgb).unwrap_or((0.9, 0.9, 0.9));
+        let fg = parts.next().map(hex_rgb).unwrap_or((0.25, 0.25, 0.25));
+        faces.push(Face { id, hue, initial, name, bg, fg });
+    }
+
+    (faces, unread)
 }
 
-fn hsl_to_rgb(hue: f64, saturation: f64, lightness: f64) -> (f64, f64, f64) {
-    let c = (1.0 - (2.0 * lightness - 1.0).abs()) * saturation;
-    let h = hue.rem_euclid(360.0) / 60.0;
-    let x = c * (1.0 - (h % 2.0 - 1.0).abs());
-
-    let (r, g, b) = match h as i32 {
-        0 => (c, x, 0.0),
-        1 => (x, c, 0.0),
-        2 => (0.0, c, x),
-        3 => (0.0, x, c),
-        4 => (x, 0.0, c),
-        _ => (c, 0.0, x),
-    };
-
-    let m = lightness - c / 2.0;
-    (r + m, g + m, b + m)
+fn hex_rgb(value: &str) -> (f64, f64, f64) {
+    let hex = value.trim().trim_start_matches('#');
+    if hex.len() < 6 {
+        return (0.9, 0.9, 0.9);
+    }
+    let channel = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or(230) as f64 / 255.0;
+    (channel(0), channel(2), channel(4))
 }
+
 
 fn json_string(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);

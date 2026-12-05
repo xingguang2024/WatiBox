@@ -4,6 +4,7 @@
 
 import { signal } from "nsh";
 import { MenuFaces } from "watibox-native";
+import { avatarColorsHex } from "./theme";
 import type { Channel } from "./types";
 
 /** Hoy keeps a handful of faces in sight; more than five is noise. */
@@ -24,14 +25,16 @@ export function initials(name: string): string {
 }
 
 /** Pushes the current faces to the menu bar. */
-export function syncFaces(channels: Channel[]): boolean {
+export function syncFaces(channels: Channel[], unread = 0): boolean {
   const shown = channels.slice(0, MAX_FACES);
-  const spec = shown
-    .map(
-      (channel) =>
-        `${channel.id}|${Math.round(channel.hue)}|${initials(channel.name)}|${channel.name.replace(/\|/g, " ")}`,
-    )
-    .join("\n");
+  const lines = shown.map((channel) => {
+    // The colours travel with the face so the menu bar matches the panel,
+    // dark mode included (AppKit cannot read `hsl()`).
+    const { bg, fg } = avatarColorsHex(channel.hue);
+    const name = channel.name.replace(/\|/g, " ");
+    return `${channel.id}|${Math.round(channel.hue)}|${initials(channel.name)}|${name}|${bg}|${fg}`;
+  });
+  const spec = [`unread=${unread}`, ...lines].join("\n");
 
   const ok = MenuFaces.set(spec);
   refreshFaceCount();

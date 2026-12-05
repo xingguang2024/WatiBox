@@ -173,6 +173,9 @@ test("panel — settings in Chinese", async () => {
   await app.setColorScheme("light");
   await app.press("id:settings-button");
   await app.wait(150);
+  await app.press("id:language-select");
+  await app.wait(150);
+  await shoot(app, "docs/shots/settings-language.png");
   await app.press("简体中文");
   await app.wait(200);
   await shoot(app, "docs/shots/settings-zh.png");
@@ -192,6 +195,8 @@ test("panel — Arabic mirrors the layout", async () => {
   const app = await open("../App.tsx", { width: 392, height: 560, platform: "web" });
   await app.setColorScheme("light");
   await app.press("id:settings-button");
+  await app.wait(150);
+  await app.press("id:language-select");
   await app.wait(150);
   await app.press("العربية");
   await app.wait(250);

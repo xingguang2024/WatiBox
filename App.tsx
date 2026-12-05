@@ -1,6 +1,5 @@
-import trayIcon from "./assets/tray.svg";
 import { colorScheme, effect, keymap, mount, Scroll, signal, Text, View } from "nsh";
-import { Application, displays, GlobalShortcut, isAvailable, Tray, Window } from "nsh/desktop";
+import { Application, displays, GlobalShortcut, isAvailable, Menu, Window } from "nsh/desktop";
 import type { WindowRef } from "nsh/desktop";
 import { clearFaces, pollFaceClick, refreshFaceCount, shakeFace, syncFaces } from "./src/faces";
 import { FILTERS } from "./src/filters";
@@ -357,24 +356,12 @@ function App() {
     }, period);
     return () => clearInterval(id);
   });
-  // Tray lives outside the window's content: it stays while the panel hides.
+  // The status item lives outside the window's content, so it stays while the
+  // panel hides: glyph, faces and the unread count are one item, drawn by the nshm.
   effect(() => {
     if (!isAvailable) return;
     const unread = totalUnread();
-    Tray.set({
-      icon: trayIcon,
-      tooltip: "WatiBox",
-      title: unread > 0 ? [{ text: String(unread), color: "#0B7A5B" }] : [],
-      onClick: (event) => onTrayClick(event.bounds as Anchor),
-      menu: [
-        { label: t("app.openInbox"), onSelect: () => onTrayClick(null) },
-        null,
-        { label: t("app.quit"), onSelect: () => Application.quit() },
-      ],
-    });
-
-    // The faces follow the channel list; `set` no-ops when nothing changed.
-    syncFaces(channels());
+    syncFaces(channels(), unread);
   });
 
   // A face wiggles when its channel gains unread messages. The first run only
@@ -427,6 +414,25 @@ function App() {
       const click = pollFaceClick();
       if (!click) return;
       const anchor = { origin: { x: click.x, y: click.y }, size: { width: click.w, height: click.h } };
+
+      // The glyph opens the panel without changing channel; the secondary click
+      // pops the app menu under the strip.
+      if (click.id === "menu") {
+        void Menu.popup(
+          [
+            { label: t("app.openInbox"), onSelect: () => onTrayClick(null) },
+            null,
+            { label: t("app.quit"), onSelect: () => Application.quit() },
+          ],
+          { x: click.x + 8, y: click.y + click.h },
+        );
+        return;
+      }
+      if (click.id === "tray") {
+        if (panelOpen) hidePanel();
+        else showPanel(anchor);
+        return;
+      }
       // The click that dismissed the panel also arrives here; a second click on
       // the same face means "close", not "reopen".
       if (!panelOpen && Date.now() - lastBlurAt < 250 && selectedId() === click.id) return;

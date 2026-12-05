@@ -774,3 +774,36 @@ export function appendChannels(list: Channel[]): void {
 日期也按语言走：`Heute` / `Hoy` / `今天` / `اليوم`，德语的 `5.12.`、西葡的 `5/12`。
 
 截图：`settings-sheet.png`（英）、`settings-zh.png`（简中）、`settings-ar.png`（阿拉伯，RTL）。
+
+## 40. 菜单栏：一个状态项（2026-12-05 深夜）
+
+两个真问题，一个根因：**状态项不是一个**。
+
+### 图标和头像分家
+
+`Tray`（nsh 的）和头像 strip 是**两个独立的 `NSStatusItem`**，系统按创建顺序排布，中间一旦有别的应用图标进来就被隔开。用户看到的就是「图标和头像不在一起」。
+
+修法：删掉 `Tray`，把图标画进 strip 自己的 `NSView`。`assets/tray.svg` 里的气泡用 `NSBezierPath` 重画（圆角矩形 + 尾巴三角形 + 三个点），用 `labelColor` 跟随菜单栏明暗。
+
+现在一个 item 里从左到右是：**图标 · 5 个头像 · 未读数**。
+
+- 点图标 → 开合面板，不切频道
+- 点头像 → 切到那个频道
+- 右键任意位置 → TS 侧 `Menu.popup` 弹出「打开收件箱 / 退出」
+
+### 背景色不一致
+
+菜单栏的圆是 Rust 里写死的 `hsl(h 18% 90%)`（浅色值），而面板走 `avatarColors()`——**暗色模式下两边就对不上了**。
+
+修法：颜色不再由 Rust 推导。TS 用 `avatarColorsHex()`（和 `avatarColors()` 共用同一组 HSL 数字，只是转成十六进制），随 spec 一起传过去：
+
+```
+unread=3
+68e…|154|JK|Josh Kim|#e8eef7|#4f5f6f
+```
+
+Rust 只负责解析 `#rrggbb` 并填色。两处颜色**永远同源**，换主题时一起变。
+
+### 没验证到的
+
+原生的菜单栏截图。这台机器区域截图一直报 `could not create image from rect`（屏幕休眠），全屏截图里菜单栏那一条是空的。Rust 编译通过、测试全过、状态项创建不崩，但**像素级效果需要你自己看一眼**。
