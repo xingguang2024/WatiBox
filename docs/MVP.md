@@ -761,3 +761,16 @@ export function appendChannels(list: Channel[]): void {
 ```
 
 截图：`docs/shots/settings-sheet.png`、`settings-en.png`、`settings-dark.png`。
+
+## 39. 多语言（2026-12-05 深夜）
+
+对齐 Web 端的语言清单：`en`、`es`、`pt`、`zh`（简体）、`zh-Hant`（繁體）、`de`、`id`、`ar`。**默认英文**。
+
+- `src/i18n.ts`：`en` 是基底字典（同时是类型来源），`t(key)` 在所选语言缺 key 时**回退到英文**——部分翻译退化成英文标签，而不是空白。
+- `src/locales.ts`：另外 7 种，全部 100+ key 都填了。
+- 语言选择器从两个胶囊变成 8 个，自动换行。
+- 阿拉伯语：面板根视图 `direction: rtl`，标题在右、关闭按钮在左，其余布局整体镜像。
+
+日期也按语言走：`Heute` / `Hoy` / `今天` / `اليوم`，德语的 `5.12.`、西葡的 `5/12`。
+
+截图：`settings-sheet.png`（英）、`settings-zh.png`（简中）、`settings-ar.png`（阿拉伯，RTL）。

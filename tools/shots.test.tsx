@@ -48,13 +48,13 @@ test("panel — template picker", async () => {
   if (!(await shoot(app, "docs/shots/list-light.png"))) return;
 
   await app.press("Ana Duarte");
-  await app.press("模板");
+  await app.press("Template");
   await shoot(app, "docs/shots/template-picker.png");
 
   await app.press("Pedido enviado");
   await shoot(app, "docs/shots/template-fill.png");
 
-  await app.press("发送模板");
+  await app.press("Send a template");
   await shoot(app, "docs/shots/template-sent.png");
 });
 
@@ -65,8 +65,8 @@ test("panel — template category filter", async () => {
   if (!(await shoot(app, "docs/shots/list-light.png"))) return;
 
   await app.press("Ana Duarte");
-  await app.press("模板");
-  await app.press("营销 >> nth=0");
+  await app.press("Template");
+  await app.press("Marketing >> nth=0");
   await shoot(app, "docs/shots/template-filter.png");
 });
 
@@ -98,7 +98,7 @@ test("panel — solved filter", async () => {
 
   if (!(await shoot(app, "docs/shots/list-light.png"))) return;
 
-  await app.press("已解决");
+  await app.press("Resolved");
   await shoot(app, "docs/shots/list-filter-solved.png");
 });
 
@@ -137,7 +137,7 @@ test("panel — list and chat, dark", async () => {
 test("panel — search", async () => {
   const app = await open("../App.tsx", { width: 392, height: 560, platform: "web" });
   await app.setColorScheme("light");
-  await app.type("搜索会话", "josh");
+  await app.type("Search chats", "josh");
   await app.wait(200);
   await shoot(app, "docs/shots/search.png");
 });
@@ -147,7 +147,7 @@ test("panel — saved replies", async () => {
   await app.setColorScheme("light");
   await app.press("Josh Kim");
   await app.wait(200);
-  await app.press("快捷");
+  await app.press("Replies");
   await app.wait(250);
   await shoot(app, "docs/shots/replies.png");
 });
@@ -159,23 +159,23 @@ test("panel — tags", async () => {
   await app.wait(200);
   await app.press("···");
   await app.wait(150);
-  await app.type("加标签，回车确认", "vip");
+  await app.type("Add a tag, press return", "vip");
   await app.keyboard.press("enter");
   await app.wait(200);
-  await app.type("加标签，回车确认", "旺季");
+  await app.type("Add a tag, press return", "September");
   await app.keyboard.press("enter");
   await app.wait(200);
   await shoot(app, "docs/shots/tags.png");
 });
 
-test("panel — settings in English", async () => {
+test("panel — settings in Chinese", async () => {
   const app = await open("../App.tsx", { width: 392, height: 560, platform: "web" });
   await app.setColorScheme("light");
   await app.press("id:settings-button");
   await app.wait(150);
-  await app.press("English");
+  await app.press("简体中文");
   await app.wait(200);
-  await shoot(app, "docs/shots/settings-en.png");
+  await shoot(app, "docs/shots/settings-zh.png");
 });
 
 test("panel — dark theme chosen in settings", async () => {
@@ -183,7 +183,17 @@ test("panel — dark theme chosen in settings", async () => {
   await app.setColorScheme("light");
   await app.press("id:settings-button");
   await app.wait(150);
-  await app.press("暗黑");
+  await app.press("Dark");
   await app.wait(250);
   await shoot(app, "docs/shots/settings-dark.png");
+});
+
+test("panel — Arabic mirrors the layout", async () => {
+  const app = await open("../App.tsx", { width: 392, height: 560, platform: "web" });
+  await app.setColorScheme("light");
+  await app.press("id:settings-button");
+  await app.wait(150);
+  await app.press("العربية");
+  await app.wait(250);
+  await shoot(app, "docs/shots/settings-ar.png");
 });

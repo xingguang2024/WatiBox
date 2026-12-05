@@ -1,25 +1,17 @@
 // Small formatters. Dates are formatted by hand so the panel reads the same
 // whether or not the platform's Intl data is there.
 
-import { lang, t, weekday } from "./i18n";
+import { dateLabel, lang, t, tf, weekday } from "./i18n";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export function clock(at: number): string {
   const d = new Date(at);
   const h = d.getHours();
   const m = d.getMinutes();
   return `${h < 10 ? "0" : ""}${h}:${m < 10 ? "0" : ""}${m}`;
-}
-
-function dateLabel(d: Date): string {
-  return lang() === "en"
-    ? `${MONTHS[d.getMonth()]} ${d.getDate()}`
-    : `${d.getMonth() + 1}月${d.getDate()}日`;
 }
 
 /** `12:04` today, `昨天`, `周二`, or `3月8日`. */
@@ -52,16 +44,15 @@ export function windowLeft(closesAt: number): string {
   const left = closesAt - Date.now();
   if (left <= 0) return t("time.windowClosed");
 
-  const en = lang() === "en";
-  const suffix = en ? " left" : "";
-  if (left < HOUR) {
-    const minutes = `${Math.max(1, Math.floor(left / MIN))}m`;
-    return en ? `${minutes}${suffix}` : `${t("time.left")}${minutes}`;
-  }
   const h = Math.floor(left / HOUR);
   const m = Math.floor((left % HOUR) / MIN);
-  const body = m > 0 ? `${h}h ${m}m` : `${h}h`;
-  return en ? `${body}${suffix}` : `${t("time.left")}${body}`;
+  const body =
+    left < HOUR
+      ? `${Math.max(1, Math.floor(left / MIN))}m`
+      : m > 0
+        ? `${h}h ${m}m`
+        : `${h}h`;
+  return tf("time.left", { n: body });
 }
 
 /** A one-line preview for the channel list. */

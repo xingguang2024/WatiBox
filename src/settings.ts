@@ -11,7 +11,7 @@ export interface Settings {
   theme: ThemeMode;
 }
 
-export const DEFAULTS: Settings = { lang: "zh", theme: "auto" };
+export const DEFAULTS: Settings = { lang: "en", theme: "auto" };
 
 export function readSettings(raw: string | null): Settings {
   if (!raw) return DEFAULTS;

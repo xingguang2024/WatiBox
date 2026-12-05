@@ -1,5 +1,5 @@
 import { Scroll, Text, View } from "nsh";
-import { lang, t } from "../i18n";
+import { LANGUAGES, lang, t } from "../i18n";
 import { appears, enter } from "../motion";
 import { saveSettings } from "../settings";
 import { palette, themeMode, type ThemeMode } from "../theme";
@@ -35,9 +35,10 @@ export function SettingsSheet(props: { onClose: () => void }) {
       <Scroll style={{ flex: 1 }} scrollbar={false} contentStyle={{ gap: 12, paddingBottom: 8 }}>
         <View style={{ gap: 6 }}>
           <SectionLabel text={t("settings.language")} />
-          <View style={{ flexDirection: "row", gap: 6 }}>
-            <Seg on={lang() === "zh"} label="中文" onPress={() => void saveSettings({ lang: "zh" })} />
-            <Seg on={lang() === "en"} label="English" onPress={() => void saveSettings({ lang: "en" })} />
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+            {LANGUAGES.map((item) => (
+              <Seg on={lang() === item.id} label={item.label} onPress={() => void saveSettings({ lang: item.id })} />
+            ))}
           </View>
         </View>
 

@@ -5,7 +5,7 @@ import { expect, open, test } from "nsh/test";
 test("search narrows the list", async () => {
   const app = await open("../App.tsx", { width: 392, height: 560 });
 
-  await app.type("搜索会话", "josh");
+  await app.type("Search chats", "josh");
   await app.wait(150);
 
   expect(app.texts()).toContain("Josh Kim");
@@ -17,7 +17,7 @@ test("a saved reply lands in the composer", async () => {
 
   await app.press("Josh Kim");
   await app.wait(200);
-  await app.press("快捷");
+  await app.press("Replies");
   await app.wait(300);
   expect(app.texts()).toContain("打招呼");
 
@@ -25,7 +25,7 @@ test("a saved reply lands in the composer", async () => {
   await app.wait(200);
   // Choosing one fills the draft and closes the sheet. (The engine cannot type
   // into a multiline Input, so the composer's content is not asserted here.)
-  expect(app.texts()).not.toContain("快捷回复");
+  expect(app.texts()).not.toContain("Saved replies");
 });
 
 test("quoting a message shows it above the composer", async () => {
@@ -39,7 +39,7 @@ test("quoting a message shows it above the composer", async () => {
 
   // The menu is the platform's own, so its items show up in `menu()`, not `texts()`.
   const items = app.menu() ?? [];
-  expect(items.map((item) => item.label)).toEqual(["引用", "👍", "❤️", "😄"]);
+  expect(items.map((item) => item.label)).toEqual(["Quote", "👍", "❤️", "😄"]);
 });
 
 test("a tag can be added from the actions sheet", async () => {
@@ -49,7 +49,7 @@ test("a tag can be added from the actions sheet", async () => {
   await app.wait(200);
   await app.press("···");
   await app.wait(150);
-  await app.type("加标签，回车确认", "vip");
+  await app.type("Add a tag, press return", "vip");
   await app.keyboard.press("enter");
   await app.wait(200);
 
@@ -65,7 +65,7 @@ test("animated surfaces settle at full opacity", async () => {
   await app.wait(300);
   expect(app.viewStyle("id:chat-drop")?.effectiveOpacity).toBe(1);
 
-  await app.press("快捷");
+  await app.press("Replies");
   await app.wait(400);
   expect(app.viewStyle("id:reply-sheet")?.effectiveOpacity).toBe(1);
 });
@@ -84,11 +84,11 @@ test("the gear opens settings with language, theme and the Wati config", async (
   await app.wait(200);
 
   const texts = app.texts();
-  expect(texts).toContain("设置");
-  expect(texts).toContain("语言");
-  expect(texts).toContain("主题");
-  expect(texts).toContain("Wati 连接");
-  expect(texts).toContain("跟随系统");
+  expect(texts).toContain("Settings");
+  expect(texts).toContain("Language");
+  expect(texts).toContain("Theme");
+  expect(texts).toContain("Wati connection");
+  expect(texts).toContain("System");
 });
 
 test("switching the language redraws the panel", async () => {
@@ -96,12 +96,12 @@ test("switching the language redraws the panel", async () => {
 
   await app.press("id:settings-button");
   await app.wait(200);
-  await app.press("English");
+  await app.press("简体中文");
   await app.wait(200);
 
-  expect(app.texts()).toContain("Settings");
-  expect(app.texts()).toContain("Language");
-  expect(app.texts()).toContain("System");
+  expect(app.texts()).toContain("设置");
+  expect(app.texts()).toContain("语言");
+  expect(app.texts()).toContain("跟随系统");
 });
 
 test("switching the theme repaints the card", async () => {
@@ -110,7 +110,7 @@ test("switching the theme repaints the card", async () => {
   const before = app.viewStyle("id:panel-card")?.backgroundColor;
   await app.press("id:settings-button");
   await app.wait(150);
-  await app.press("暗黑");
+  await app.press("Dark");
   await app.wait(250);
 
   const after = app.viewStyle("id:panel-card")?.backgroundColor;

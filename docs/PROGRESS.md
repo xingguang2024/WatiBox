@@ -20,7 +20,7 @@
 | 面板可拖拽 | ✅ | `desktop={{ windowDrag: true }}` |
 | 面板开合动效 | ✅ | 卡片 `opacity + scale + translateY`，隐藏延后 150ms |
 | 设置面板 | ✅ | 齿轮按钮（右下角）打开：语言 / 主题 / Wati token，存 `Storage` |
-| 语言 | ✅ | 中文 / English，整个界面跟着切（含日期与窗口文案） |
+| 语言 | ✅ | 与 Web 端同 8 种（en/es/pt/简繁/de/id/ar），**默认英文**，阿拉伯语镜像布局 |
 | 主题 | ✅ | 跟随系统 / 明亮 / 暗黑，手动选择后不再跟随系统 |
 | 全局快捷键 | ⏳ | 见 `docs/PRD.md`；未接 |
 

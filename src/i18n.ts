@@ -1,158 +1,179 @@
-// Every string the panel shows, in two languages. Demo fixture content (names,
-// template copy) is data, not chrome, and stays as it is.
+// Every string the panel shows, in the languages the web app ships. English is
+// the base: a key a locale has not translated yet falls back to it rather than
+// showing an empty label. Demo fixture content (names, template copy) is data,
+// not chrome, and stays as it is.
 
 import { signal } from "nsh";
+import { LOCALES } from "./locales";
 
-export type Lang = "zh" | "en";
+export type Lang = "en" | "es" | "pt" | "zh" | "zh-Hant" | "de" | "id" | "ar";
 
-export const lang = signal<Lang>("zh");
+/** The picker order, matching the web app's language list. */
+export const LANGUAGES: { id: Lang; label: string }[] = [
+  { id: "en", label: "English" },
+  { id: "es", label: "Español" },
+  { id: "pt", label: "Português" },
+  { id: "zh", label: "简体中文" },
+  { id: "zh-Hant", label: "繁體中文" },
+  { id: "de", label: "Deutsch" },
+  { id: "id", label: "Bahasa Indonesia" },
+  { id: "ar", label: "العربية" },
+];
 
-type Entry = readonly [zh: string, en: string];
-
-const DICT = {
+/** English first: it is the default and the fallback for every other locale. */
+export const en = {
   // window chrome
-  "app.search": ["搜索会话", "Search chats"],
-  "app.noMatch": ["没有匹配的会话", "No chats match"],
-  "app.noMatchHint": ["换个名字或号码试试", "Try another name or number"],
-  "app.loadMore": ["加载更多", "Load more"],
-  "app.demo": ["演示数据 · 未连接 Wati", "Demo data · not connected"],
-  "app.settings": ["设置", "Settings"],
-  "app.openInbox": ["打开收件箱", "Open inbox"],
-  "app.quit": ["退出 WatiBox", "Quit WatiBox"],
+  "app.search": "Search chats",
+  "app.noMatch": "No chats match",
+  "app.noMatchHint": "Try another name or number",
+  "app.loadMore": "Load more",
+  "app.channels": "{n} channels",
+  "app.unread": "{n} unread",
+  "app.demo": "Demo data · not connected",
+  "app.openInbox": "Open inbox",
+  "app.quit": "Quit WatiBox",
 
   // filters
-  "filter.all": ["全部", "All"],
-  "filter.mine": ["我的", "Mine"],
-  "filter.unassigned": ["未分配", "Unassigned"],
-  "filter.unread": ["未读", "Unread"],
-  "filter.pending": ["待处理", "Pending"],
-  "filter.solved": ["已解决", "Resolved"],
+  "filter.all": "All",
+  "filter.mine": "Mine",
+  "filter.unassigned": "Unassigned",
+  "filter.unread": "Unread",
+  "filter.pending": "Pending",
+  "filter.solved": "Resolved",
 
   // list
-  "list.empty": ["还没有消息", "No messages yet"],
-  "list.you": ["你： ", "You: "],
+  "list.empty": "No messages yet",
+  "list.you": "You: ",
 
   // composer
-  "composer.placeholder": ["写点什么…", "Write a message…"],
-  "composer.hint": ["↵ 发送 · ⇧↵ 换行 · esc 返回", "↵ to send · ⇧↵ newline · esc to go back"],
-  "composer.attach": ["附件", "Attach"],
-  "composer.quick": ["快捷", "Replies"],
-  "composer.template": ["模板", "Template"],
-  "composer.voice": ["语音", "Voice"],
-  "composer.recording": ["录音", "Rec"],
-  "composer.stopSend": ["停止并发送", "Stop and send"],
+  "composer.placeholder": "Write a message…",
+  "composer.hint": "↵ to send · ⇧↵ newline · esc to go back",
+  "composer.attach": "Attach",
+  "composer.quick": "Replies",
+  "composer.template": "Template",
+  "composer.voice": "Voice",
+  "composer.recording": "Rec",
+  "composer.stopSend": "Stop and send",
 
   // chat
-  "chat.drop": ["松手发送", "Drop to send"],
-  "chat.older": ["更早的消息", "Earlier messages"],
-  "chat.olderFailed": ["更早的消息加载失败", "Could not load earlier messages"],
-  "chat.windowClosed": ["24 小时窗口已关闭 · 需发模板消息", "24h window closed · send a template"],
-  "chat.quote": ["引用", "Quote"],
-  "chat.quoted": ["引用：", "Quoted: "],
-  "chat.resend": ["重发", "Resend"],
-  "chat.removeReaction": ["移除回应", "Remove reaction"],
-  "chat.reactionFailed": ["回应发送失败", "Could not send the reaction"],
-  "chat.pickFailed": ["选择文件失败", "Could not pick the file"],
-  "chat.unreadable": ["读不到这个文件", "Cannot read that file"],
-  "chat.tooBig": ["超过 8MB", "is over 8 MB"],
-  "chat.micUnavailable": [
-    "无法录音：需要麦克风权限（打包后的 app 才有）",
-    "Cannot record: the packaged app needs microphone access",
-  ],
-  "chat.recordFailed": ["录音失败（需要麦克风权限）", "Recording failed (needs microphone access)"],
-  "chat.retry": ["重试", "Retry"],
+  "chat.drop": "Drop to send",
+  "chat.older": "Earlier messages",
+  "chat.olderFailed": "Could not load earlier messages",
+  "chat.windowClosed": "24h window closed · send a template",
+  "chat.quote": "Quote",
+  "chat.quoted": "Quoted: ",
+  "chat.resend": "Resend",
+  "chat.removeReaction": "Remove reaction",
+  "chat.reactionFailed": "Could not send the reaction",
+  "chat.pickFailed": "Could not pick the file",
+  "chat.unreadable": "Cannot read that file",
+  "chat.tooBig": "is over 8 MB",
+  "chat.micUnavailable": "Cannot record: the packaged app needs microphone access",
+  "chat.recordFailed": "Recording failed (needs microphone access)",
+  "chat.retry": "Retry",
 
   // ticket actions
-  "actions.title": ["处理会话", "Conversation"],
-  "actions.close": ["标记为已解决", "Mark resolved"],
-  "actions.pending": ["标记为待处理", "Mark pending"],
-  "actions.assign": ["指派给…", "Assign to…"],
-  "actions.assignTitle": ["指派给", "Assign to"],
-  "actions.unassigned": ["当前未指派", "Unassigned"],
-  "actions.assignee": ["当前指派：", "Assigned to: "],
-  "actions.tags": ["标签", "Tags"],
-  "actions.noTags": ["还没有标签", "No tags yet"],
-  "actions.addTag": ["加标签，回车确认", "Add a tag, press return"],
-  "actions.noMembers": ["没有可指派的成员", "Nobody to assign"],
-  "actions.failed": ["操作失败", "Something went wrong"],
-  "actions.membersFailed": ["成员列表加载失败", "Could not load the team"],
-  "actions.tagFailed": ["加标签失败", "Could not add the tag"],
-  "actions.tagDeleteFailed": ["删除标签失败", "Could not remove the tag"],
+  "actions.title": "Conversation",
+  "actions.close": "Mark resolved",
+  "actions.pending": "Mark pending",
+  "actions.assign": "Assign to…",
+  "actions.assignTitle": "Assign to",
+  "actions.unassigned": "Unassigned",
+  "actions.assignee": "Assigned to: ",
+  "actions.tags": "Tags",
+  "actions.noTags": "No tags yet",
+  "actions.addTag": "Add a tag, press return",
+  "actions.noMembers": "Nobody to assign",
+  "actions.failed": "Something went wrong",
+  "actions.membersFailed": "Could not load the team",
+  "actions.tagFailed": "Could not add the tag",
+  "actions.tagDeleteFailed": "Could not remove the tag",
 
   // contact
-  "contact.title": ["客户", "Contact"],
-  "contact.failed": ["联系人加载失败", "Could not load the contact"],
+  "contact.title": "Contact",
+  "contact.failed": "Could not load the contact",
 
   // saved replies
-  "replies.title": ["快捷回复", "Saved replies"],
-  "replies.empty": ["还没有快捷回复", "No saved replies yet"],
+  "replies.title": "Saved replies",
+  "replies.empty": "No saved replies yet",
 
   // templates
-  "template.title": ["发送模板", "Send a template"],
-  "template.search": ["搜索模板名或内容", "Search templates"],
-  "template.vars": ["填写变量", "Fill the variables"],
-  "template.send": ["发送", "Send"],
-  "template.sending": ["发送中…", "Sending…"],
-  "template.failed": ["发送失败", "Could not send"],
-  "template.loadFailed": ["模板加载失败", "Could not load templates"],
-  "template.all": ["全部", "All"],
-  "template.marketing": ["营销", "Marketing"],
-  "template.utility": ["通知", "Utility"],
-  "template.auth": ["验证", "Authentication"],
-  "template.other": ["其他", "Other"],
-  "template.image": ["图片", "Image"],
-  "template.video": ["视频", "Video"],
-  "template.document": ["文件", "Document"],
-  "template.attachment": ["附件", "Attachment"],
+  "template.title": "Send a template",
+  "template.search": "Search templates",
+  "template.vars": "Fill the variables",
+  "template.sending": "Sending…",
+  "template.failed": "Could not send",
+  "template.loadFailed": "Could not load templates",
+  "template.all": "All",
+  "template.marketing": "Marketing",
+  "template.utility": "Utility",
+  "template.auth": "Authentication",
+  "template.other": "Other",
+  "template.image": "Image",
+  "template.video": "Video",
+  "template.document": "Document",
+  "template.attachment": "Attachment",
 
   // settings
-  "settings.title": ["设置", "Settings"],
-  "settings.language": ["语言", "Language"],
-  "settings.theme": ["主题", "Theme"],
-  "settings.themeAuto": ["跟随系统", "System"],
-  "settings.themeLight": ["明亮", "Light"],
-  "settings.themeDark": ["暗黑", "Dark"],
-  "settings.wati": ["Wati 连接", "Wati connection"],
-  "settings.hintLive": [
-    "已连接。改完 token / tenant 后点「重新连接」即可切换。",
-    "Connected. Edit the token or tenant and reconnect to switch.",
-  ],
-  "settings.hintDemo": [
-    "在浏览器登录后，把 /api/v1/accounts/auth/profile 的响应整段粘进来（含 token）。",
-    "Sign in on the web, then paste the whole /api/v1/accounts/auth/profile response (token included).",
-  ],
-  "settings.hostLabel": ["API host（只填域名，不要带 /100110）", "API host (the domain only, without /100110)"],
-  "settings.disconnect": ["断开", "Disconnect"],
-  "settings.cancel": ["取消", "Cancel"],
-  "settings.connect": ["连接", "Connect"],
-  "settings.reconnect": ["重新连接", "Reconnect"],
-  "settings.connecting": ["连接中…", "Connecting…"],
-  "settings.connectFailed": ["连接失败", "Could not connect"],
-  "settings.noConversations": ["连接成功，但这个账号当前没有会话", "Connected, but this account has no conversations"],
-  "settings.httpFailed": ["请求失败（HTTP ", "Request failed (HTTP "],
+  "settings.title": "Settings",
+  "settings.language": "Language",
+  "settings.theme": "Theme",
+  "settings.themeAuto": "System",
+  "settings.themeLight": "Light",
+  "settings.themeDark": "Dark",
+  "settings.wati": "Wati connection",
+  "settings.hintLive": "Connected. Edit the token or tenant and reconnect to switch.",
+  "settings.hintDemo": "Sign in on the web, then paste the whole /api/v1/accounts/auth/profile response (token included).",
+  "settings.hostLabel": "API host (the domain only, without /100110)",
+  "settings.disconnect": "Disconnect",
+  "settings.connect": "Connect",
+  "settings.reconnect": "Reconnect",
+  "settings.connecting": "Connecting…",
+  "settings.connectFailed": "Could not connect",
+  "settings.noConversations": "Connected, but this account has no conversations",
+  "settings.httpFailed": "Request failed (HTTP ",
 
   // session / transport
-  "err.noHost": ["无法推断 API host，请手动填写", "Cannot infer the API host — fill it in"],
-  "err.noToken": ["JSON 里没有 token 字段", "That JSON has no token field"],
-  "err.noTenant": ["JSON 里没有 tenantId", "That JSON has no tenantId"],
-  "err.badJson": ["不是合法的 JSON", "That is not valid JSON"],
-  "err.expired": ["会话已过期，请重新导入 token", "The session expired — paste a fresh token"],
+  "err.noHost": "Cannot infer the API host — fill it in",
+  "err.noToken": "That JSON has no token field",
+  "err.noTenant": "That JSON has no tenantId",
+  "err.badJson": "That is not valid JSON",
+  "err.expired": "The session expired — paste a fresh token",
 
   // time
-  "time.today": ["今天", "Today"],
-  "time.yesterday": ["昨天", "Yesterday"],
-  "time.windowClosed": ["窗口已关闭", "Window closed"],
-  "time.left": ["剩 ", ""],
-  "time.monthDay": ["月", "/"],
-  "time.day": ["日", ""],
-} as const satisfies Record<string, Entry>;
+  "time.today": "Today",
+  "time.yesterday": "Yesterday",
+  "time.windowClosed": "Window closed",
+  "time.left": "{n} left",
+} as const;
 
-export type Key = keyof typeof DICT;
+export type Key = keyof typeof en;
 
-/** The string for a key in the current language. */
+/** English by default, like the web app. */
+export const lang = signal<Lang>("en");
+
+const WEEKDAYS: Record<Lang, string[]> = {
+  en: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+  es: ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"],
+  pt: ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"],
+  zh: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"],
+  "zh-Hant": ["週日", "週一", "週二", "週三", "週四", "週五", "週六"],
+  de: ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"],
+  id: ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"],
+  ar: ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"],
+};
+
+/** Arabic reads right to left; the panel mirrors for it. */
+export function isRtl(): boolean {
+  return lang() === "ar";
+}
+
+/** The string for a key in the current language, falling back to English. */
 export function t(key: Key): string {
-  const entry: Entry = DICT[key];
-  return lang() === "en" ? entry[1] : entry[0];
+  const chosen = lang();
+  if (chosen === "en") return en[key];
+  const local = (LOCALES[chosen] as Partial<Record<Key, string>>)[key];
+  return local ?? en[key];
 }
 
 /** `t` with `{name}` placeholders filled in. */
@@ -164,17 +185,17 @@ export function tf(key: Key, vars: Record<string, string | number>): string {
   return out;
 }
 
-const WEEKDAYS: Entry[] = [
-  ["周日", "Sun"],
-  ["周一", "Mon"],
-  ["周二", "Tue"],
-  ["周三", "Wed"],
-  ["周四", "Thu"],
-  ["周五", "Fri"],
-  ["周六", "Sat"],
-];
-
 export function weekday(index: number): string {
-  const entry = WEEKDAYS[index] ?? WEEKDAYS[0];
-  return lang() === "en" ? entry[1] : entry[0];
+  const list = WEEKDAYS[lang()] ?? WEEKDAYS.en;
+  return list[index] ?? WEEKDAYS.en[index];
+}
+
+/** Month names for the `Jan 5` form, per language where it matters. */
+export function dateLabel(d: Date): string {
+  const chosen = lang();
+  if (chosen === "zh") return `${d.getMonth() + 1}月${d.getDate()}日`;
+  if (chosen === "zh-Hant") return `${d.getMonth() + 1}月${d.getDate()}日`;
+  if (chosen === "de") return `${d.getDate()}.${d.getMonth() + 1}.`;
+  if (chosen === "es" || chosen === "pt") return `${d.getDate()}/${d.getMonth() + 1}`;
+  return `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()]} ${d.getDate()}`;
 }

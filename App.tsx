@@ -4,7 +4,7 @@ import { Application, displays, GlobalShortcut, isAvailable, Tray, Window } from
 import type { WindowRef } from "nsh/desktop";
 import { clearFaces, pollFaceClick, refreshFaceCount, shakeFace, syncFaces } from "./src/faces";
 import { FILTERS } from "./src/filters";
-import { lang, t } from "./src/i18n";
+import { isRtl, tf, t } from "./src/i18n";
 import { loadSettings } from "./src/settings";
 import { clearSearch, listToken, loadCounts, loadMoreList, runSearch, searchHits } from "./src/live";
 import { Input } from "nsh/base";
@@ -146,7 +146,7 @@ function ListPane() {
       >
         <ChannelRail channels={channels()} selectedId={selectedId()} onSelect={open} />
         <View style={{ flex: 1 }} />
-        <Text style={{ fontSize: 10, color: p.faint }}>{unread > 0 ? `${unread} 未读` : ""}</Text>
+        <Text style={{ fontSize: 10, color: p.faint }}>{unread > 0 ? tf("app.unread", { n: unread }) : ""}</Text>
       </View>
 
       <Scroll
@@ -251,7 +251,7 @@ function ListPane() {
         }}
       >
         <Text style={{ fontSize: 9.5, color: p.faint }}>
-          {live() ? `${channels().length} ${lang() === "en" ? "channels" : "个频道"}` : t("app.demo")}
+          {live() ? tf("app.channels", { n: channels().length }) : t("app.demo")}
         </Text>
         <View style={{ flex: 1 }} />
         {listToken() ? (
@@ -295,6 +295,7 @@ function Panel() {
         macos={{ backdrop: { material: "popover", blending: "behindWindow", state: "active" } }}
         style={{
           flex: 1,
+          direction: isRtl() ? "rtl" : "ltr",
           // The card paints itself: a transparent window with only a translucent
           // layer over the material goes black wherever that layer does not draw.
           backgroundColor: surfaceFor(active ? active.hue : null),
