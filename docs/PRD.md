@@ -209,7 +209,7 @@ hidden ──(tray click / ⌥Space)──▶ list ──(click row / digit 1-6)
 - [ ] 切换账号后 1.5s 内列表刷新为该账号数据，不串号（含 SignalR 重连）。
 - [ ] 断网启动进入「离线只读」并在 3s 内给出明确横幅。
 
-**依赖**：`watiinbox-secure`（Rust nshm，Security.framework）。
+**依赖**：`watibox-secure`（Rust nshm，Security.framework）。
 
 ---
 
@@ -463,7 +463,7 @@ hidden ──(tray click / ⌥Space)──▶ list ──(click row / digit 1-6)
 - [ ] 麦克风权限被拒时给出「去系统设置」深链，不崩溃。
 - [ ] 转写失败不影响发送。
 
-**依赖**：`watiinbox-audio`（Rust nshm，AVAudioRecorder）。若排期紧，降级方案为内嵌 WebView `getUserMedia` 录制（体验差一档）。
+**依赖**：`watibox-audio`（Rust nshm，AVAudioRecorder）。若排期紧，降级方案为内嵌 WebView `getUserMedia` 录制（体验差一档）。
 
 ---
 
@@ -635,7 +635,7 @@ e              → 解决 → 300ms 后自动载入下一条，列表行淡出
 │  ├─ realtime/  SignalR-over-WebSocket 客户端（帧编解码、重连、事件归并）                │
 │  └─ domain/    过滤器翻译、窗口计算、乐观更新、命令注册                                  │
 │                                                                                     │
-│  Rust nshm: watiinbox-native                                                        │
+│  Rust nshm: watibox-native                                                        │
 │  ├─ Store    rusqlite（WAL）+ FTS5 + 迁移 + 事务批量写                                │
 │  ├─ Secure   Security.framework（Keychain 读写）                                     │
 │  ├─ Media    image（缩略图）+ 调色板（Face Colors）+ EXIF 清理                        │

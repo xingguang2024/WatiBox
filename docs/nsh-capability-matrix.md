@@ -106,7 +106,7 @@
 ### 4.1 本项目需要写的 5 个模块（建议一个 crate）
 
 ```
-ext/watiinbox-native/src/
+ext/watibox-native/src/
 ├── lib.rs        registry 注册
 ├── store.rs      rusqlite(WAL) + FTS5 + 迁移 + 批量写
 ├── secure.rs     Keychain 读写删

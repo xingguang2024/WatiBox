@@ -38,7 +38,7 @@ src/
   files.ts, voice.ts    nshm wrappers (dropped files, recording)
   motion.ts             durations, easing, the mount-then-flip helper
   ui/                   Avatar, ChannelList, ChannelRail, Chat, Composer, sheets…
-ext/watiinbox-native/   the Rust half: menu_faces, voice, files, util
+ext/watibox-native/   the Rust half: menu_faces, voice, files, util
 docs/                   PRD, API map, capability matrix, MVP log, PROGRESS, shots/
 tools/                  screenshot and drop-a-file tests
 ```

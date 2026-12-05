@@ -1,6 +1,6 @@
 //! The app's Rust, an nshm of its own (`nsh.json` `"dependencies"`): what
-//! `App.tsx` imports from `watiinbox-native`. Their TypeScript declarations are
-//! generated from these types into `.nsh/types/watiinbox-native.d.ts`.
+//! `App.tsx` imports from `watibox-native`. Their TypeScript declarations are
+//! generated from these types into `.nsh/types/watibox-native.d.ts`.
 
 use nsh_base::theme;
 use nsh_core::prelude::*;
@@ -22,8 +22,8 @@ mod platform_voice;
 #[path = "platform_voice_stub.rs"]
 mod platform_voice;
 
-/// What the nshm exports to TSX, imported from `watiinbox-native`.
-#[native_module("watiinbox-native")]
+/// What the nshm exports to TSX, imported from `watibox-native`.
+#[native_module("watibox-native")]
 fn native(registry: &mut Registry) {
     registry
         .register::<Badge>()

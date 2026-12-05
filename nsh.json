@@ -7,8 +7,8 @@
     "activationPolicy": "accessory"
   },
   "dependencies": {
-    "watiinbox-native": {
-      "path": "ext/watiinbox-native"
+    "watibox-native": {
+      "path": "ext/watibox-native"
     }
   }
 }

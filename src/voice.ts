@@ -1,6 +1,6 @@
 // Voice notes: the nshm records, this module packs the take and sends it.
 
-import { Voice } from "watiinbox-native";
+import { Voice } from "watibox-native";
 
 export interface VoiceTake {
   /** AAC/m4a, base64. */

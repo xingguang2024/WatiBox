@@ -3,7 +3,7 @@
 // `poll` returns "" — the panel simply has no faces there.
 
 import { signal } from "nsh";
-import { MenuFaces } from "watiinbox-native";
+import { MenuFaces } from "watibox-native";
 import type { Channel } from "./types";
 
 /** Hoy keeps a handful of faces in sight; more than five is noise. */

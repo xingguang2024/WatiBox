@@ -2,10 +2,10 @@
   "version": 2,
   "packages": [
     {
-      "name": "watiinbox-native",
+      "name": "watibox-native",
       "version": "0.1.0",
-      "path": "ext/watiinbox-native",
-      "module": "watiinbox-native"
+      "path": "ext/watibox-native",
+      "module": "watibox-native"
     }
   ]
 }

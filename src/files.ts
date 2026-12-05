@@ -1,6 +1,6 @@
 // Dropped files arrive as `file:` URLs; the nshm reads the bytes.
 
-import { Files } from "watiinbox-native";
+import { Files } from "watibox-native";
 
 export interface DroppedFile {
   name: string;
