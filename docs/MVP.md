@@ -821,3 +821,23 @@ PAD(2) ─ 图标(20) ─ GAP(5) ─ 数字(14) ─ GAP(5) ─ 头像… ─ PAD
 `face_x()` 改成读 `UNREAD_COUNT` 原子量来决定起点，所以宽度、tooltip 矩形、点击命中、抖动都跟着同一个数走。点图标或点数字都开合面板（数字不是频道）。
 
 **一个观察**：这台机器的菜单栏已经出现 `«` 溢出标记（图标太多），我们这条 ~130pt 的 strip 很可能被系统折叠进去了。如果经常看不到，要么把 `MAX_FACES` 降到 3，要么按可用空间自适应——还没做。
+
+### 语言选择器改用 `Select`
+
+第一版是自己拼的「展开列表」——点开后把下面的内容往下推，占布局高度。用户指出这不对。
+
+`nsh/base` **自带 `Select`**：桌面端是弹出层（`placement`/`cover`/`popupStyle`），不占布局；键盘可选（↑↓/Home/End/输入首字母跳转）、点外面关闭、`searchable` 可按需开启。
+
+```tsx
+<Select
+  value={lang()}
+  items={LANGUAGES.map((i) => ({ value: i.id, title: i.label }))}
+  onChange={(e) => e.value && void saveSettings({ lang: e.value as Lang })}
+  trigger={<View>…当前语言 ▾…</View>}
+  popupStyle={{ boxShadow: `0 8px 24px ${p.shadow}` }}
+/>
+```
+
+`Select` 本身「看起来什么都不是」——触发器和弹出层的样式全由 app 给，所以视觉上和面板其余部分一致。加了 `shadow` 色（浅/深各一档）让弹出层读起来是**浮在上面的**。
+
+主题那三个仍然是胶囊：只有三项，横排本来就够，没有占用高度的问题。

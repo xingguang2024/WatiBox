@@ -1,13 +1,12 @@
-import { Scroll, signal, Text, View } from "nsh";
-import { LANGUAGES, lang, t } from "../i18n";
+import { Scroll, Text, View } from "nsh";
+import { Select } from "nsh/base";
+import { LANGUAGES, lang, t, type Lang } from "../i18n";
 import { appears, enter } from "../motion";
 import { saveSettings } from "../settings";
 import { palette, themeMode, type ThemeMode } from "../theme";
 import { WatiConfig } from "./WatiConfig";
 
 /** Language, theme and the Wati session — the gear in the footer opens this. */
-const languageOpen = signal(false);
-
 export function SettingsSheet(props: { onClose: () => void }) {
   const p = palette();
   const shown = appears();
@@ -38,65 +37,43 @@ export function SettingsSheet(props: { onClose: () => void }) {
       <Scroll style={{ flex: 1 }} scrollbar={false} contentStyle={{ gap: 12, paddingBottom: 8 }}>
         <View style={{ gap: 6 }}>
           <SectionLabel text={t("settings.language")} />
-          <View style={{ gap: 3 }}>
-            <View
-              testID="language-select"
-              onPress={() => languageOpen.set(!languageOpen())}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                paddingHorizontal: 10,
-                paddingVertical: 6,
-                borderRadius: 8,
-                backgroundColor: p.chip,
-                cursor: "pointer",
-              }}
-              hoverStyle={{ backgroundColor: p.hair }}
-            >
-              <Text style={{ flex: 1, fontSize: 11.5, color: p.text }}>{currentLabel()}</Text>
-              <Text style={{ fontSize: 9, color: p.faint }}>{languageOpen() ? "▴" : "▾"}</Text>
-            </View>
-
-            {languageOpen() ? (
+          <Select
+            testID="language-select"
+            value={lang()}
+            items={LANGUAGES.map((item) => ({ value: item.id, title: item.label }))}
+            onChange={(event) => {
+              if (event.value) void saveSettings({ lang: event.value as Lang });
+            }}
+            accessibilityLabel={t("settings.language")}
+            trigger={
               <View
                 style={{
-                  borderWidth: 1,
-                  borderColor: p.hair,
-                  borderRadius: 9,
-                  padding: 3,
-                  gap: 1,
-                  backgroundColor: p.surface,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 8,
+                  backgroundColor: p.chip,
+                  cursor: "pointer",
                 }}
+                hoverStyle={{ backgroundColor: p.hair }}
               >
-                {LANGUAGES.map((item) => (
-                  <View
-                    onPress={() => {
-                      languageOpen.set(false);
-                      void saveSettings({ lang: item.id });
-                    }}
-                    style={{
-                      paddingHorizontal: 8,
-                      paddingVertical: 5,
-                      borderRadius: 6,
-                      cursor: "pointer",
-                      backgroundColor: lang() === item.id ? p.accentSoft : "transparent",
-                    }}
-                    hoverStyle={{ backgroundColor: lang() === item.id ? p.accentSoft : p.chip }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 11,
-                        color: lang() === item.id ? p.accent : p.text,
-                        fontWeight: lang() === item.id ? "600" : "400",
-                      }}
-                    >
-                      {item.label}
-                    </Text>
-                  </View>
-                ))}
+                <Text style={{ flex: 1, fontSize: 11.5, color: p.text }}>{currentLabel()}</Text>
+                <Text style={{ fontSize: 9, color: p.faint }}>▾</Text>
               </View>
-            ) : null}
-          </View>
+            }
+            popupStyle={{
+              backgroundColor: p.surface,
+              borderWidth: 1,
+              borderColor: p.hair,
+              borderRadius: 10,
+              paddingVertical: 4,
+              // A popup floats: it needs to read as a layer over the sheet.
+              boxShadow: `0 8px 24px ${p.shadow}`,
+            }}
+            listStyle={{ paddingHorizontal: 3 }}
+            itemStyle={{ fontSize: 11.5, color: p.text, paddingVertical: 4 }}
+          />
         </View>
 
         <View style={{ gap: 6 }}>

@@ -56,6 +56,8 @@ export interface Palette {
   onBubbleOut: string;
   warn: string;
   danger: string;
+  /** Popup drop shadows. */
+  shadow: string;
 }
 
 export function palette(): Palette {
@@ -75,6 +77,7 @@ export function palette(): Palette {
       onBubbleOut: "#101010",
       warn: "#E0B15A",
       danger: "#FF6B60",
+      shadow: "rgba(0,0,0,0.55)",
     };
   }
   return {
@@ -92,6 +95,7 @@ export function palette(): Palette {
     onBubbleOut: "#FFFFFF",
     warn: "#A16207",
     danger: "#D93025",
+    shadow: "rgba(0,0,0,0.16)",
   };
 }
 
