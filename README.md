@@ -3,6 +3,11 @@
 A macOS menu-bar client for Wati's Team Inbox, built with [NSH](https://nsh.dev) (TSX) and a Rust `nshm` for the
 AppKit bits the framework doesn't reach: the stacked-avatar status item, voice recording, and reading dropped files.
 
+The product approach follows [Hoy](https://gethoy.app/), a native macOS menu-bar collaboration app: one persistent
+surface in the menu bar, a small panel, and quick actions instead of a full inbox window. WatiBox applies that shape to
+Wati's team-inbox workflow, keeping Wati as the backend and data model; [`docs/PRD.md`](./docs/PRD.md) records which Hoy
+mechanisms were carried over and which were deliberately left out.
+
 ```sh
 nsh run        # the panel; the session lives in the app's Storage, pasted in the connect sheet
 nsh check      # type check
@@ -27,8 +32,9 @@ Status, evidence and the remaining gaps live in [`docs/PROGRESS.md`](./docs/PROG
 
 ## Releasing
 
-`.github/workflows/package.yml` builds the `.app` on every push to `main` and attaches it to the run; pushing a `v*` tag also
-publishes a GitHub Release with the zip.
+`.github/workflows/package.yml` runs on `v*` tags, pull requests and manual dispatches: it builds the `.app`, attaches
+it to the run, and a tag also publishes a GitHub Release with the zip. A plain push to `main` does not trigger it — start
+it from Actions → Package → Run workflow when a build from `main` is needed.
 
 ```sh
 git tag v0.1.0 && git push origin v0.1.0

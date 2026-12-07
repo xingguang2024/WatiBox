@@ -1,7 +1,11 @@
 name: Package
 
 # The app is a menu-bar client: a macOS .app is the deliverable, so this runs on
-# a macOS runner. Pushing a tag also cuts a GitHub Release with the zip.
+# a macOS runner. A `v*` tag also cuts a GitHub Release with the zip.
+#
+# Only tags, pull requests and manual dispatches build the app: a plain push to
+# `main` does not. Use Actions → Package → Run workflow when a build from `main`
+# is wanted.
 #
 # `runs-on` is `MACOS_RUNNER` when the repository sets that variable, else
 # `macos-latest`: hosted image names differ per account and plan, and an
@@ -9,7 +13,6 @@ name: Package
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
