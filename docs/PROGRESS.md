@@ -68,7 +68,8 @@
 
 | 项目 | 数值 |
 | --- | --- |
-| 自动化测试 | **49 passed, 0 failed**（`nsh test`） |
+| 自动化测试 | **50 passed, 0 failed**（`nsh test`） |
+| CI 打包 | ✅ GitHub Actions（macOS arm64）：check → test → package → 上传 zip；打 `v*` 标签自动发 Release |
 | 类型检查 | 无警告（`nsh check`） |
 | Rust clippy | `src/` 下 0 警告 |
 | 截图 | `docs/shots/` 20 张（列表/会话/模板/语音/标签/搜索/深色…） |

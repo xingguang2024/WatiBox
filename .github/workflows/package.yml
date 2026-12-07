@@ -1,0 +1,98 @@
+name: Package
+
+# The app is a menu-bar client: a macOS .app is the deliverable, so this runs on
+# an Apple-silicon runner. Pushing a tag also cuts a GitHub Release with the zip.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: macOS (arm64)
+    runs-on: macos-14
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      # The nshm crate's dependencies are the slow part of a cold build.
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-${{ runner.os }}-${{ hashFiles('ext/**/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      # Pinned: `nsh.lock` and the crate's `nsh-core` are for 0.8.1, and a newer
+      # nsh refuses to build an older one.
+      - name: Install nsh
+        run: |
+          set -euo pipefail
+          NSH_VERSION=v0.8.1 curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+
+      - name: Toolchain versions
+        run: |
+          nsh --version
+          rustc -vV
+          cargo -V
+
+      - name: Type check
+        run: nsh check
+
+      # `tools/drop.test.tsx` drops this exact 69-byte file on the thread.
+      - name: Fixture for the drop test
+        run: printf '%%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%%%EOF\n' > /tmp/wati-drop-test.pdf
+
+      - name: Tests
+        run: nsh test
+
+      - name: Package
+        run: nsh package --target macos --arch arm64
+
+      - name: Zip the app
+        id: zip
+        run: |
+          set -euo pipefail
+          APP=$(find .nsh/out -maxdepth 3 -name "*.app" -type d | head -n 1)
+          if [ -z "$APP" ]; then
+            echo "no .app in .nsh/out:" >&2
+            find .nsh/out -maxdepth 3 >&2
+            exit 1
+          fi
+          NAME="WatiBox-macos-arm64.zip"
+          # ditto keeps the bundle's structure and signatures; plain zip breaks them.
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "$NAME"
+          echo "app=$APP" >> "$GITHUB_OUTPUT"
+          echo "zip=$NAME" >> "$GITHUB_OUTPUT"
+          du -sh "$APP" "$NAME"
+
+      - name: Upload the build
+        uses: actions/upload-artifact@v4
+        with:
+          name: WatiBox-macos-arm64
+          path: ${{ steps.zip.outputs.zip }}
+          if-no-files-found: error
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.zip.outputs.zip }}
+          generate_release_notes: true

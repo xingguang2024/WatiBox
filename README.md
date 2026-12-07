@@ -25,6 +25,19 @@ nsh package --target macos
 
 Status, evidence and the remaining gaps live in [`docs/PROGRESS.md`](./docs/PROGRESS.md).
 
+## Releasing
+
+`.github/workflows/package.yml` builds the `.app` on every push to `main` and attaches it to the run; pushing a `v*` tag also
+publishes a GitHub Release with the zip.
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+The workflow pins `nsh` (its lock and `nsh-core` are for 0.8.1) and runs `nsh check`, the test suite, then
+`nsh package --target macos --arch arm64`. The app is ad-hoc signed; for distribution outside your own machines add
+`--sign "Developer ID Application: …"` and notarize.
+
 ## Layout
 
 ```text
