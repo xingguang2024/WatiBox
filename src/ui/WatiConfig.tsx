@@ -1,4 +1,5 @@
 import { effect, signal, Text, View } from "nsh";
+import { Clipboard } from "watibox-native";
 import { Input } from "nsh/base";
 import { HttpError } from "../api";
 import { t } from "../i18n";
@@ -11,6 +12,19 @@ const error = signal("");
 const busy = signal(false);
 const json = signal("");
 const host = signal("https://mt-dev-inbox-server.watiapp.io");
+const saved = signal<Session | null>(null);
+
+/** `100011 · valid until 16:56`: what the app thinks it is about to use. */
+function sessionLine(session: Session): string {
+  const at = session.expiresAt ? new Date(session.expiresAt) : null;
+  const clock = at
+    ? `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`
+    : "";
+  const state = at
+    ? `${Date.now() > (session.expiresAt ?? 0) ? t("settings.expired") : t("settings.validUntil")} ${clock}`
+    : "";
+  return [session.tenantId, session.host.replace(/^https:\/\//, ""), state].filter(Boolean).join(" · ");
+}
 
 /** The Wati half of the settings sheet: paste the profile JSON, pick a host. */
 export function WatiConfig(props: { onDone: () => void }) {
@@ -24,24 +38,12 @@ export function WatiConfig(props: { onDone: () => void }) {
   effect(() => {
     let cancelled = false;
     (async () => {
-      const saved = await loadSession();
-      if (cancelled || !saved) return;
-      host.set(saved.host);
-      if (!json()) {
-        json.set(
-          JSON.stringify(
-            {
-              tenantId: saved.tenantId,
-              email: saved.email,
-              token: saved.token,
-              refreshToken: saved.refreshToken,
-              tokenExpiresAt: saved.expiresAt ? Math.floor(saved.expiresAt / 1000) : undefined,
-            },
-            null,
-            2,
-          ),
-        );
-      }
+      const stored = await loadSession();
+      if (cancelled) return;
+      saved.set(stored);
+      // The field stays empty on purpose: prefilling it made a silent paste look
+      // like a reconnect, and the old token was then sent without anyone noticing.
+      if (stored) host.set(stored.host);
     })();
     return () => {
       cancelled = true;
@@ -53,28 +55,46 @@ export function WatiConfig(props: { onDone: () => void }) {
     busy.set(true);
     error.set("");
 
+    let session: Session | null = null;
     try {
-      const session: Session = parseProfile(json(), host());
+      const text = json().trim();
+      session = text ? parseProfile(text, host()) : saved();
+      if (!session) throw new Error(t("settings.noProfile"));
+
       await saveSession(session);
       const count = await connect(session);
       if (count === 0) error.set(t("settings.noConversations"));
       else props.onDone();
     } catch (e) {
-      error.set(
+      const message =
         e instanceof HttpError
           ? `${t("settings.httpFailed")}${e.status})`
           : e instanceof Error
             ? e.message
-            : t("settings.connectFailed"),
-      );
+            : t("settings.connectFailed");
+      // Show what was actually sent: a stale profile is invisible otherwise.
+      error.set(session ? `${message}\n${sessionLine(session)}` : message);
     } finally {
       busy.set(false);
     }
   }
 
+  /** Pulls the profile straight from the clipboard: a long paste can be lost. */
+  function paste(): void {
+    const text = Clipboard.text().trim();
+    if (!text) {
+      error.set(t("settings.noProfile"));
+      return;
+    }
+    error.set("");
+    json.set(text);
+    saved.set(null);
+  }
+
   async function drop(): Promise<void> {
     disconnect();
     await saveSession(null);
+    saved.set(null);
     json.set("");
     props.onDone();
   }
@@ -101,6 +121,20 @@ export function WatiConfig(props: { onDone: () => void }) {
           placeholder='{"tenantId":"100024","token":"…"}'
           style={{ flex: 1, fontSize: 10.5, lineHeight: 15, color: p.text }}
         />
+      </View>
+
+      {saved() ? (
+        <Text style={{ fontSize: 9.5, color: p.faint }}>
+          {`${t("settings.savedSession")}: ${sessionLine(saved()!)}`}
+        </Text>
+      ) : null}
+
+      <View
+        onPress={() => paste()}
+        style={{ alignSelf: "flex-start", paddingVertical: 3, cursor: "pointer" }}
+        hoverStyle={{ opacity: 0.7 }}
+      >
+        <Text style={{ fontSize: 10, color: p.accent }}>{t("settings.paste")}</Text>
       </View>
 
       <Text style={{ fontSize: 9.5, color: p.faint }}>{t("settings.hostLabel")}</Text>

@@ -131,6 +131,11 @@ export const en = {
   "settings.connecting": "Connecting…",
   "settings.connectFailed": "Could not connect",
   "settings.noConversations": "Connected, but this account has no conversations",
+  "settings.paste": "Paste",
+  "settings.noProfile": "Paste the profile JSON first, or connect with the saved session",
+  "settings.savedSession": "Saved session",
+  "settings.expired": "expired",
+  "settings.validUntil": "valid until",
   "settings.httpFailed": "Request failed (HTTP ",
 
   // session / transport

@@ -12,6 +12,13 @@ mod platform_faces;
 #[path = "platform_faces_stub.rs"]
 mod platform_faces;
 
+#[cfg(target_os = "macos")]
+#[path = "clipboard.rs"]
+mod platform_clipboard;
+#[cfg(not(target_os = "macos"))]
+#[path = "clipboard_stub.rs"]
+mod platform_clipboard;
+
 mod util;
 mod files;
 
@@ -31,7 +38,8 @@ fn native(registry: &mut Registry) {
         .class::<Counter>()
         .module::<MenuFaces>()
         .module::<Voice>()
-        .module::<Files>();
+        .module::<Files>()
+        .module::<Clipboard>();
 }
 
 /// Reading a dropped file (the drag gives `file:` URLs, not bytes).
@@ -43,6 +51,18 @@ impl Files {
     /// `{"data","size","name"}` base64, or an empty string.
     pub fn read(uri: String) -> String {
         files::read(uri)
+    }
+}
+
+/// The system clipboard.
+#[module]
+pub struct Clipboard;
+
+#[module]
+impl Clipboard {
+    /// The clipboard's text, or an empty string where it cannot be read.
+    pub fn text() -> String {
+        platform_clipboard::text()
     }
 }
 

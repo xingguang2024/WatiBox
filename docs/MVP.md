@@ -841,3 +841,31 @@ PAD(2) ─ 图标(20) ─ GAP(5) ─ 数字(14) ─ GAP(5) ─ 头像… ─ PAD
 `Select` 本身「看起来什么都不是」——触发器和弹出层的样式全由 app 给，所以视觉上和面板其余部分一致。加了 `shadow` 色（浅/深各一档）让弹出层读起来是**浮在上面的**。
 
 主题那三个仍然是胶囊：只有三项，横排本来就够，没有占用高度的问题。
+
+## 41. 连接面板：粘贴没生效时看起来像「会话过期」
+
+现象：从 Web 端复制了新的 `userProfile`，粘进面板，连上去还是 `The session expired — paste a fresh token`。
+
+服务端侧完全正常（实测同一枚 token）：
+
+```
+POST https://mt-dev-inbox-server.watiapp.io/100011/api/v3/conversations/list → 200
+POST https://mt-dev-inbox.watiapp.io/100011/api/v3/conversations/list        → 405（前端域名没有 API）
+POST …/100011/api/v1/accounts/refreshToken（有效 token）                       → 200 + 新 token
+POST …/100110/api/v1/accounts/refreshToken（过期 token）                       → 401
+```
+
+最后一行是关键：**刷新也需要未过期的 access token**。所以一旦会话真的过期，就永远救不回来，只能重新粘一份新的——Web 端也只在 403（权限）时刷新，不是因为过期。
+
+那么「过期」是怎么出现的？面板的 JSON 输入框会**预填上次保存的会话**。粘贴一旦没落到输入框（长文本、受控 Input），点 Connect 解析的还是旧 profile：旧 tenant + 旧 token → 401 → 刷新 → 401 → `err.expired`。看起来像过期，其实是**送出去的还是老数据**。
+
+### 改了什么
+
+| 改动 | 原因 |
+|---|---|
+| 输入框**不再预填**，改为一行 `Saved session: 100011 · … · valid until 16:56` | 预填让「粘贴失败」和「重新连接」长得一模一样 |
+| 新增 **Paste** 按钮，直接读系统剪贴板（nshm `Clipboard.text()`，`NSPasteboard`） | 绕开输入框，长 JSON 一定进得来 |
+| 输入框留空时，Connect 用**已保存的会话**重连 | 想换 token 才粘，不粘就是重连 |
+| 失败时错误信息附一行 `100011 · mt-dev-inbox-server.watiapp.io · valid until 16:56` | 一眼看出送出去的是哪个 tenant、哪枚 token |
+
+`Clipboard` 是新的 nshm 模块；非 macOS 平台是空实现（返回空串），仍然可以手动粘贴。
