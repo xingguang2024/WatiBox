@@ -30,6 +30,12 @@ nsh package --target macos
 
 Status, evidence and the remaining gaps live in [`docs/PROGRESS.md`](./docs/PROGRESS.md).
 
+## App icon
+
+`assets/app-icon.png` (1024×1024) is drawn by `python3 tools/icon.py`: the menu-bar glyph — a speech bubble with
+three dots — on Wati's green squircle. `nsh.json`'s `icon` points at it, so `nsh package` writes the `.icns` and the
+Windows/Android sizes from the same file.
+
 ## Releasing
 
 `.github/workflows/package.yml` runs on `v*` tags, pull requests and manual dispatches: it builds the `.app`, attaches

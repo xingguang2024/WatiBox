@@ -924,3 +924,13 @@ type: row.channelType === "instagram" ? "instagram" : row.channelType === "webch
 深色不动布局，只把强调色换成同一支绿（`#2BC666`），气泡压到 `#1B4B36`——原来的亮绿在暗底上太跳。
 
 输入框补了 `hair` 细边框：`#F6F7F6` 在白底上太淡，没有边框分不出边界。
+
+## 43. 应用图标
+
+`assets/app-icon.png`，1024×1024，由 `tools/icon.py` 画（Pillow，4× 超采样再降采样，圆角和小点才干净）。
+
+设计上刻意跟菜单栏图标同源：**白气泡 + 三个绿点**，底色是 Wati 的绿渐变（`#34D06F` → `#129E4C`），圆角 22.5%（macOS squircle 比例）。
+
+`nsh.json` 里加 `"icon": "assets/app-icon.png"`，`nsh package` 会从这一张生成 `.icns` 以及 Windows/Android 的各档尺寸，不用另外准备多套。
+
+一个小坑：气泡的尾巴如果从圆角处起笔，会和圆角留下一个台阶。现在尾巴起点在 `x=0.435`，并且跟气泡底部重叠 12px，两块形状才连成一体。
