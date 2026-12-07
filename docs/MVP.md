@@ -947,3 +947,38 @@ type: row.channelType === "instagram" ? "instagram" : row.channelType === "webch
 顺带的好处：一眼看出这个收件箱到底接了哪几个平台——只有接了 TikTok 才会有 TikTok 圆标。
 
 测试：`a channel chip narrows the list to that platform`（按 Instagram → 只剩 Meera Nair，再按一次恢复）。截图 `docs/shots/list-channel-filter.png`。
+
+## 45. live 环境连不上：20 秒超时太短（2026-12-07）
+
+现象：`https://live-mt-server.wati.io` + tenant `308155` + 有效 token，报 `signal is aborted without reason`。
+
+先用 curl 直连，同一个请求体：
+
+```
+POST https://live-mt-server.wati.io/308155/api/v3/conversations/list  → 200，19.1s
+再连续三次：3.5s / 17.6s / 2.0s
+```
+
+**答案是 200，只是要 19 秒。** 客户端 `request()` 里写死 `setTimeout(abort, 20_000)`，正好卡在边界上——所以有时候能连、有时候报错，看起来像随机失败。`signal is aborted without reason` 是 `AbortController` 的原始文案，我们还把它直接抛给了用户。
+
+### 改了三处
+
+1. **超时 20s → 45s**（`REQUEST_TIMEOUT`），并且不再裸抛 abort：
+   ```ts
+   throw new TimeoutError(`${t("err.timeout")} (${Math.round(timeoutMs / 1000)}s)`);
+   ```
+   八种语言都补了 `err.timeout`（"服务器响应超时"）。
+
+2. **API 域名推导改成通用规则**。之前只认 `-inbox.` 和 `app.`：
+   ```
+   live-mt.wati.io        → live-mt-server.wati.io      ← 之前推导不出来
+   mt-dev-inbox.watiapp.io → mt-dev-inbox-server.watiapp.io
+   app.example.com        → api.example.com
+   ```
+   现在是把第一个 label 加上 `-server`（`app.` 和 `api.` 单独处理）。`src/session.test.ts` 钉住这三个例子。
+
+3. **轮询防重入**。45s 读 + 20s 轮询计时器会叠加，`refreshList()` 加了一个 in-flight 标记，上一轮没回来就跳过这一轮。
+
+### 实测确认
+
+live 行数据里 `channelType: 0` / `actualChannelType: 0`（WhatsApp），和 dev 环境结构一致，所以频道徽标、ticket、`lastMessageDate` 这些映射不用改。

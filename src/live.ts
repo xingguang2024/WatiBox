@@ -300,13 +300,21 @@ export async function connect(session: Session): Promise<number> {
   return rows.length;
 }
 
+/** Guards the poll: a 45s read plus a 20s poll timer would otherwise stack. */
+let refreshing = false;
+
 export async function refreshList(): Promise<void> {
-  if (!liveMode()) return;
-  const res = await withAuth(() => api.listConversations(60, undefined, filter()));
-  const rows = res.conversations ?? res.result ?? [];
-  if (rows.length === 0 && channels().length > 0) return; // a gated filter returns empty, not "no chats"
-  listToken.set(res.continuationToken ?? null);
-  mergeChannels(rows.map(toChannel));
+  if (!liveMode() || refreshing) return;
+  refreshing = true;
+  try {
+    const res = await withAuth(() => api.listConversations(60, undefined, filter()));
+    const rows = res.conversations ?? res.result ?? [];
+    if (rows.length === 0 && channels().length > 0) return; // a gated filter returns empty, not "no chats"
+    listToken.set(res.continuationToken ?? null);
+    mergeChannels(rows.map(toChannel));
+  } finally {
+    refreshing = false;
+  }
 }
 
 /** Fetches the thread; the endpoint also clears the conversation's unread. */

@@ -46,13 +46,17 @@ export function normalizeHost(raw: string): string {
   }
 }
 
-/** `https://mt-dev-inbox.watiapp.io/100024` → `https://mt-dev-inbox-server.watiapp.io`. */
+/** The API lives one `-server` away from the web app: `live-mt.wati.io` →
+ * `live-mt-server.wati.io`, `mt-dev-inbox.watiapp.io` → `mt-dev-inbox-server.watiapp.io`. */
 export function deriveApiHost(frontEndUrl: string | undefined): string {
   if (!frontEndUrl) return "";
   try {
     const host = new URL(frontEndUrl).hostname;
-    if (host.includes("-inbox.")) return `https://${host.replace("-inbox.", "-inbox-server.")}`;
+    if (host.startsWith("api.")) return `https://${host}`;
+    // `app.example.com` keeps its own convention instead of gaining a dash.
     if (host.startsWith("app.")) return `https://${host.replace(/^app\./, "api.")}`;
+    const [first, ...rest] = host.split(".");
+    if (rest.length >= 2) return `https://${first}-server.${rest.join(".")}`;
     return `https://${host}`;
   } catch {
     return "";

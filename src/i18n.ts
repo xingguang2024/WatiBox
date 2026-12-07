@@ -144,6 +144,7 @@ export const en = {
   "err.noTenant": "That JSON has no tenantId",
   "err.badJson": "That is not valid JSON",
   "err.expired": "The session expired — paste a fresh token",
+  "err.timeout": "The server took too long to answer",
 
   // time
   "time.today": "Today",

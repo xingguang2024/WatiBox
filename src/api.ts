@@ -3,9 +3,13 @@
 // refresh once and retry. Field names follow docs/api-map.md — everything the
 // server sends is treated as optional and mapped defensively in live.ts.
 
+import { t } from "./i18n";
 import { saveSession, type Session } from "./session";
 
 export class UnauthorizedError extends Error {}
+
+/** No answer within the cap: the live API does take tens of seconds. */
+export class TimeoutError extends Error {}
 export class HttpError extends Error {
   status: number;
   constructor(status: number) {
@@ -76,9 +80,17 @@ function endpoint(path: string): string {
   return `${session.host}/${encodeURIComponent(session.tenantId)}${path}`;
 }
 
-async function request<T>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
+/** The live API answers in 2s, 18s, then 3s: a fixed 20s cap failed a third of the time. */
+const REQUEST_TIMEOUT = 45_000;
+
+async function request<T>(
+  method: "GET" | "POST" | "DELETE",
+  path: string,
+  body?: unknown,
+  timeoutMs: number = REQUEST_TIMEOUT,
+): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20_000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const res = await fetch(endpoint(path), {
@@ -96,6 +108,12 @@ async function request<T>(method: "GET" | "POST" | "DELETE", path: string, body?
     if (!res.ok) throw new HttpError(res.status);
 
     return (await res.json()) as T;
+  } catch (error) {
+    // An abort is ours, not the server's: say how long we waited.
+    if (error instanceof Error && (error.name === "AbortError" || /abort/i.test(error.message))) {
+      throw new TimeoutError(`${t("err.timeout")} (${Math.round(timeoutMs / 1000)}s)`);
+    }
+    throw error;
   } finally {
     clearTimeout(timer);
   }
