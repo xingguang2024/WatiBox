@@ -35,8 +35,16 @@ git tag v0.1.0 && git push origin v0.1.0
 ```
 
 The workflow pins `nsh` (its lock and `nsh-core` are for 0.8.1) and runs `nsh check`, the test suite, then
-`nsh package --target macos --arch arm64`. The app is ad-hoc signed; for distribution outside your own machines add
-`--sign "Developer ID Application: …"` and notarize.
+`nsh package --target macos` — no `--arch`, so the package matches the runner's own processor.
+
+`runs-on` is `macos-latest` unless the repository sets a `MACOS_RUNNER` variable: hosted image names differ per account
+and plan, and a label the account does not offer fails the job before any step runs
+(`The configuration 'macos-14-arm64-us-default' is not supported`). Set it under Settings → Secrets and variables →
+Actions → Variables when the runner fleet has its own names.
+
+The app is ad-hoc signed: it runs on the machine that built it and is stopped by Gatekeeper elsewhere. For distribution
+pass `--sign "Developer ID Application: …"` (Hardened Runtime and a secure timestamp come with it) and notarize; for one
+binary on both processors add `rustup target add x86_64-apple-darwin` and `--arch universal`.
 
 ## Layout
 

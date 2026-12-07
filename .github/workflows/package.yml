@@ -1,7 +1,11 @@
 name: Package
 
 # The app is a menu-bar client: a macOS .app is the deliverable, so this runs on
-# an Apple-silicon runner. Pushing a tag also cuts a GitHub Release with the zip.
+# a macOS runner. Pushing a tag also cuts a GitHub Release with the zip.
+#
+# `runs-on` is `MACOS_RUNNER` when the repository sets that variable, else
+# `macos-latest`: hosted image names differ per account and plan, and an
+# unsupported label fails the job before any step runs.
 
 on:
   push:
@@ -19,8 +23,8 @@ concurrency:
 
 jobs:
   macos:
-    name: macOS (arm64)
-    runs-on: macos-14
+    name: macOS
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-latest' }}
     timeout-minutes: 45
 
     steps:
@@ -50,6 +54,7 @@ jobs:
       - name: Toolchain versions
         run: |
           nsh --version
+          uname -m
           rustc -vV
           cargo -V
 
@@ -63,8 +68,11 @@ jobs:
       - name: Tests
         run: nsh test
 
+      # No `--arch`: the package matches the runner's own processor, so the job
+      # works on arm64 and Intel images alike. For one binary on both, add
+      # `rustup target add x86_64-apple-darwin` and pass `--arch universal`.
       - name: Package
-        run: nsh package --target macos --arch arm64
+        run: nsh package --target macos
 
       - name: Zip the app
         id: zip
@@ -76,7 +84,7 @@ jobs:
             find .nsh/out -maxdepth 3 >&2
             exit 1
           fi
-          NAME="WatiBox-macos-arm64.zip"
+          NAME="WatiBox-macos-$(uname -m).zip"
           # ditto keeps the bundle's structure and signatures; plain zip breaks them.
           ditto -c -k --sequesterRsrc --keepParent "$APP" "$NAME"
           echo "app=$APP" >> "$GITHUB_OUTPUT"
@@ -86,7 +94,7 @@ jobs:
       - name: Upload the build
         uses: actions/upload-artifact@v4
         with:
-          name: WatiBox-macos-arm64
+          name: WatiBox-macos
           path: ${{ steps.zip.outputs.zip }}
           if-no-files-found: error
 
