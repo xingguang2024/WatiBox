@@ -12,6 +12,22 @@ test("search narrows the list", async () => {
   expect(app.texts()).not.toContain("Ana Duarte");
 });
 
+test("a channel chip narrows the list to that platform", async () => {
+  const app = await open("../App.tsx", { width: 392, height: 560 });
+
+  await app.press("id:channel-filter-instagram");
+  await app.wait(150);
+
+  expect(app.texts()).toContain("Meera Nair");
+  expect(app.texts()).not.toContain("Ana Duarte");
+
+  // A second press clears the chip: no platform means all of them.
+  await app.press("id:channel-filter-instagram");
+  await app.wait(150);
+
+  expect(app.texts()).toContain("Ana Duarte");
+});
+
 test("a saved reply lands in the composer", async () => {
   const app = await open("../App.tsx", { width: 392, height: 560 });
 

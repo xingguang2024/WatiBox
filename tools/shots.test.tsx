@@ -27,6 +27,13 @@ test("panel — list and chat, light", async () => {
 
   if (!(await shoot(app, "docs/shots/list-light.png"))) return;
 
+  // The platform chips: Instagram only.
+  await app.press("id:channel-filter-instagram");
+  await app.wait(150);
+  await shoot(app, "docs/shots/list-channel-filter.png");
+  await app.press("id:channel-filter-instagram");
+  await app.wait(150);
+
   await app.press("Ana Duarte");
   await shoot(app, "docs/shots/chat-light.png");
 });

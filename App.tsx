@@ -13,6 +13,7 @@ import { connect as connectLive, openThread, refreshList } from "./src/live";
 import { loadSession } from "./src/session";
 import { ChannelList } from "./src/ui/ChannelList";
 import { ChannelRail } from "./src/ui/ChannelRail";
+import { ChannelBadge } from "./src/ui/ChannelBadge";
 import { Chat } from "./src/ui/Chat";
 import { SettingsSheet } from "./src/ui/SettingsSheet";
 import {
@@ -20,6 +21,7 @@ import {
   channelAt,
   channels,
   currentChannel,
+  channelFilter,
   demoCounts,
   filter,
   filterCounts,
@@ -31,9 +33,19 @@ import {
   view,
 } from "./src/state";
 import { applySystemScheme, palette, scheme, surfaceFor } from "./src/theme";
+import { CHANNEL_LABEL, type ChannelType } from "./src/types";
 
 const PANEL_WIDTH = 392;
 const PANEL_HEIGHT = 560;
+
+/** The order the platform chips sit in, whatever order the list arrives in. */
+const CHANNEL_ORDER: ChannelType[] = ["whatsapp", "instagram", "messenger", "tiktok", "webchat", "rcs"];
+
+/** The platforms this inbox actually serves: no chip for a channel nobody writes on. */
+function presentChannels(): ChannelType[] {
+  const seen = new Set(channels().map((channel) => channel.type));
+  return CHANNEL_ORDER.filter((type) => seen.has(type));
+}
 
 const sheet = signal(false);
 
@@ -148,11 +160,66 @@ function ListPane() {
         <Text style={{ fontSize: 10, color: p.faint }}>{unread > 0 ? tf("app.unread", { n: unread }) : ""}</Text>
       </View>
 
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 7,
+          paddingHorizontal: 12,
+          paddingTop: 5,
+          paddingBottom: 3,
+        }}
+      >
+        {channelFilter() !== null ? (
+          <View
+            testID="channel-filter-all"
+            onPress={() => channelFilter.set(null)}
+            style={{
+              paddingHorizontal: 8,
+              paddingVertical: 3,
+              borderRadius: 8,
+              backgroundColor: p.chip,
+              cursor: "pointer",
+            }}
+            hoverStyle={{ backgroundColor: p.hair }}
+          >
+            <Text style={{ fontSize: 10.5, color: p.sub }}>{t("filter.all")}</Text>
+          </View>
+        ) : null}
+
+        {presentChannels().map((type) => {
+          const active = channelFilter() === type;
+          return (
+            <View
+              testID={`channel-filter-${type}`}
+              accessibilityLabel={CHANNEL_LABEL[type]}
+              onPress={() => channelFilter.set(active ? null : type)}
+              style={{
+                padding: 1.5,
+                borderRadius: 13,
+                borderWidth: 1.5,
+                borderColor: active ? p.accent : "transparent",
+                opacity: active || channelFilter() === null ? 1 : 0.55,
+                cursor: "pointer",
+                transform: "scale(1)",
+                transitionProperty: "border-color, opacity, transform",
+                transitionDuration: MOTION.fast,
+                transitionTimingFunction: MOTION.ease,
+              }}
+              hoverStyle={{ transform: "scale(1.08)" }}
+              activeStyle={{ transform: "scale(0.94)" }}
+            >
+              <ChannelBadge type={type} size={18} ring={p.surface} />
+            </View>
+          );
+        })}
+      </View>
+
       <Scroll
         horizontal
         scrollbar={false}
         style={{ height: 30, flexGrow: 0 }}
-        contentStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 7 }}
+        contentStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 6 }}
       >
         <View style={{ flexDirection: "row", gap: 6 }}>
           {FILTERS.map((item) => {
@@ -185,6 +252,7 @@ function ListPane() {
               </View>
             );
           })}
+
         </View>
       </Scroll>
 

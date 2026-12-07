@@ -3,7 +3,7 @@
 
 import { signal } from "nsh";
 import { seed } from "./demo";
-import type { Channel, FileMeta, Message, MessageState } from "./types";
+import type { Channel, ChannelType, FileMeta, Message, MessageState } from "./types";
 import type { TemplateSummary } from "./templates";
 
 export const channels = signal<Channel[]>(seed());
@@ -15,13 +15,17 @@ export const live = signal(false);
 /** The active inbox filter (a `ConversationFilterType` value). */
 export const filter = signal(0);
 
+/** Which platform the list shows; `null` is all of them. */
+export const channelFilter = signal<ChannelType | null>(null);
+
 /** Per-filter counts for the chips; filled by the live poll or computed here. */
 export const filterCounts = signal<Record<number, number>>({});
 
 /** What the list shows: in live mode the server already filtered; in demo the
  * filter runs here so the chips do something. */
 export function visibleChannels(): Channel[] {
-  const all = channels();
+  const byChannel = channelFilter() ? channels().filter((c) => c.type === channelFilter()) : channels();
+  const all = byChannel;
   switch (filter()) {
     case 1:
       return all.filter((c) => c.status === "pending");

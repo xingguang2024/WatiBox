@@ -934,3 +934,16 @@ type: row.channelType === "instagram" ? "instagram" : row.channelType === "webch
 `nsh.json` 里加 `"icon": "assets/app-icon.png"`，`nsh package` 会从这一张生成 `.icns` 以及 Windows/Android 的各档尺寸，不用另外准备多套。
 
 一个小坑：气泡的尾巴如果从圆角处起笔，会和圆角留下一个台阶。现在尾巴起点在 `x=0.435`，并且跟气泡底部重叠 12px，两块形状才连成一体。
+
+## 44. 按频道筛选（2026-12-07）
+
+标签栏上方加了一行**频道圆标**：列表里实际出现的平台才给圆标，顺序固定（WA / IG / MSG / TK / WC / RCS）。
+
+- 点一下 → 只看这个平台；圆标描一圈 `accent` 绿边、其余圆标淡到 55%
+- 再点一下，或按左边的 **All** → 取消筛选（All 只在有筛选时出现，平时不占地方）
+- 筛选是**本地**的：`visibleChannels()` 在状态过滤之后再按 `type` 过一遍，所以和 All/Mine/Unread/Pending 是交集，切换状态标签不用重新请求
+- 圆标行独立成行，不放进状态胶囊那条横向 Scroll：状态胶囊已经占满 392pt，塞一起就得滑才能看到频道
+
+顺带的好处：一眼看出这个收件箱到底接了哪几个平台——只有接了 TikTok 才会有 TikTok 圆标。
+
+测试：`a channel chip narrows the list to that platform`（按 Instagram → 只剩 Meera Nair，再按一次恢复）。截图 `docs/shots/list-channel-filter.png`。
