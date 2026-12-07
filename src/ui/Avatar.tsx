@@ -1,5 +1,7 @@
 import { Text, View } from "nsh";
 import { avatarColors, palette } from "../theme";
+import type { ChannelType } from "../types";
+import { ChannelBadge } from "./ChannelBadge";
 
 /** Initials on a near-neutral tint. Hoy uses real portraits; until the API's
  * `avatar` is wired in, a hint of the channel's hue keeps faces scannable
@@ -12,6 +14,8 @@ export function Avatar(props: {
   dot?: boolean;
   /** A ring for the open channel. */
   selected?: boolean;
+  /** Where the conversation comes from: a badge at the bottom right. */
+  channel?: ChannelType;
 }) {
   const size = props.size ?? 36;
   const ink = avatarColors(props.hue);
@@ -54,6 +58,16 @@ export function Avatar(props: {
             borderColor: p.accent,
           }}
         />
+      ) : null}
+
+      {props.channel ? (
+        <View style={{ position: "absolute", right: -2, bottom: -2 }}>
+          <ChannelBadge
+            type={props.channel}
+            size={Math.max(11, Math.round(size * 0.38))}
+            ring={p.surface}
+          />
+        </View>
       ) : null}
 
       {props.dot ? (

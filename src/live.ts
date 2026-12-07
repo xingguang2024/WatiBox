@@ -29,7 +29,8 @@ import type { Session } from "./session";
 import { demoTemplates, normalizeTemplate, type TemplateSummary } from "./templates";
 import { onSignalR, signalrConnected, startSignalR, stopSignalR } from "./signalr";
 import type { VoiceTake } from "./voice";
-import type { Channel, ChatStatus, Message, MessageState, TemplateData } from "./types";
+import { CHANNEL_LABEL } from "./types";
+import type { Channel, ChannelType, ChatStatus, Message, MessageState, TemplateData } from "./types";
 
 const HOUR = 60 * 60_000;
 
@@ -98,6 +99,24 @@ function toMessageState(value?: number | string): MessageState {
   }
 }
 
+/** Wati's ChannelType enum → what the badge shows. */
+const CHANNEL_BY_CODE: Record<number, ChannelType> = {
+  0: "whatsapp",
+  1: "instagram",
+  3: "messenger",
+  7: "rcs",
+  9: "tiktok",
+  11: "webchat",
+};
+
+function toChannelType(row: api.ConversationRow): ChannelType {
+  // `actualChannelType` wins: a WhatsApp + Instagram account names the real one.
+  const code = row.actualChannelType ?? row.channelType;
+  if (typeof code === "number" && CHANNEL_BY_CODE[code]) return CHANNEL_BY_CODE[code];
+  if (typeof code === "string" && code in CHANNEL_LABEL) return code as ChannelType;
+  return "whatsapp";
+}
+
 export function toChannel(row: api.ConversationRow): Channel {
   const id = String(row.id ?? "");
   const name = row.name?.trim() || row.whatsappId || "未命名";
@@ -117,7 +136,7 @@ export function toChannel(row: api.ConversationRow): Channel {
     name,
     handle: row.whatsappId ?? row.displayId ?? "",
     hue: hueOf(name),
-    type: row.channelType === "instagram" ? "instagram" : row.channelType === "webchat" ? "webchat" : "whatsapp",
+    type: toChannelType(row),
     status: toStatus(row.ticket?.status),
     unread: row.unreadCount ?? 0,
     // replyDeadline (epoch seconds) is the server's own 24h-window close.

@@ -2,7 +2,7 @@
 // Message, named the way the client talks about them (a Wati conversation is a
 // Hoy-style "channel" here).
 
-export type ChannelType = "whatsapp" | "instagram" | "webchat";
+export type ChannelType = "whatsapp" | "instagram" | "messenger" | "tiktok" | "webchat" | "rcs";
 export type ChatStatus = "open" | "pending" | "solved";
 export type MessageState = "pending" | "sent" | "delivered" | "read" | "failed";
 
@@ -96,5 +96,8 @@ export interface Channel {
 export const CHANNEL_LABEL: Record<ChannelType, string> = {
   whatsapp: "WhatsApp",
   instagram: "Instagram",
+  messenger: "Messenger",
+  tiktok: "TikTok",
   webchat: "Web chat",
+  rcs: "RCS",
 };

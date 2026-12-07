@@ -53,6 +53,8 @@ export function SettingsSheet(props: { onClose: () => void }) {
                   paddingHorizontal: 10,
                   paddingVertical: 6,
                   borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: p.hair,
                   backgroundColor: p.chip,
                   cursor: "pointer",
                 }}

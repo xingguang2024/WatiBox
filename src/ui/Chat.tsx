@@ -262,7 +262,7 @@ export function Chat(props: { onBack: () => void }) {
           onPress={() => contact.set(true)}
           style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, cursor: "pointer" }}
         >
-          <Avatar name={channel()!.name} hue={channel()!.hue} size={24} />
+          <Avatar name={channel()!.name} hue={channel()!.hue} size={24} channel={channel()!.type} />
 
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ fontSize: 12.5, fontWeight: "600", letterSpacing: -0.1, color: p.text }}>

@@ -869,3 +869,58 @@ POST …/100110/api/v1/accounts/refreshToken（过期 token）                  
 | 失败时错误信息附一行 `100011 · mt-dev-inbox-server.watiapp.io · valid until 16:56` | 一眼看出送出去的是哪个 tenant、哪枚 token |
 
 `Clipboard` 是新的 nshm 模块；非 macOS 平台是空实现（返回空串），仍然可以手动粘贴。
+
+## 42. 频道徽标 · Wati 浅色主题（2026-12-07）
+
+### 顺带修的一个真 bug
+
+`toChannel()` 原来这么写：
+
+```ts
+type: row.channelType === "instagram" ? "instagram" : row.channelType === "webchat" ? "webchat" : "whatsapp"
+```
+
+但服务端的 `channelType` 是**数字枚举**（见 Web 端 `packages/shared/constants/channelType.ts`）：
+
+| 值 | 平台 | 值 | 平台 |
+|---|---|---|---|
+| 0 | WhatsApp | 9 | TikTok |
+| 1 | Instagram | 11 | Web chat |
+| 3 | Messenger | 7 | RCS |
+
+所以真实数据里**每条都是 whatsapp**，字符串比较永远落空。现在按枚举映射，并且优先用 `actualChannelType`——多频道账号（WhatsApp + Instagram）靠它区分真实来源，Web 端 `getActualChannelType()` 就是这么判的。
+
+### 徽标
+
+`ChannelBadge` 画在头像右下角：品牌色圆 + 白色字形 + `surface` 色描边（把徽标从头像里"切"出来）。6 个 SVG 在 `assets/channels/`。
+
+| 平台 | 颜色 |
+|---|---|
+| WhatsApp | `#25D366` |
+| Instagram | `#E1306C` |
+| Messenger | `#0084FF` |
+| TikTok | `#141416` |
+| Web chat | `#23A455` |
+| RCS | `#7A5CFA` |
+
+尺寸跟头像走：`max(11, size × 0.38)`，所以 34pt 的列表头像是 13pt、28pt 的堆叠头像是 11pt、聊天头的 24pt 是 11pt。跟未读圆点不冲突——圆点在右上，徽标在右下。
+
+### Wati 风格浅色主题
+
+颜色不再自己调，直接用 Wati 的 tailwind token：
+
+| 语义 | 值 | 来源 |
+|---|---|---|
+| 画布 | `#EDEFEE` | gray-400 `#F6F7F6` 加深一档，让白色面板浮起来 |
+| 面板 | `#FFFFFF` | — |
+| 正文 / 次 / 弱 | `#1B1D1C` / `#505451` / `#848A86` | black-100 / gray-100 / gray-600 |
+| 分隔线 | `#E7E9E8` | gray-300 |
+| 输入底 | `#F6F7F6` | gray-400 |
+| 强调 | `#23A455` | green-200（`#2BC666` 白字对比度只有 2.2，按不动） |
+| 强调浅底 | `#EBF7F0` | green-500 |
+| 发出的气泡 | `#E4F7EC` 配 `#12503A` 字 | 近似 green-500 系 |
+| 收到的气泡 | `#F6F7F6` | gray-400 |
+
+深色不动布局，只把强调色换成同一支绿（`#2BC666`），气泡压到 `#1B4B36`——原来的亮绿在暗底上太跳。
+
+输入框补了 `hair` 细边框：`#F6F7F6` 在白底上太淡，没有边框分不出边界。

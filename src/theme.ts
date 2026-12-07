@@ -1,6 +1,8 @@
-// Hoy's palette, read off gethoy.app's stylesheet: near-black ink at three
-// alphas, a warm grey bed (#F3F3F2), chips at 5.5% black, and Apple's system
-// blue for the one interactive accent. No brand green, no coloured badges.
+// The panel's palette. Its light side follows Wati's own tokens (tailwind
+// config: green #2BC666 / #23A455 / #00E785, bed #F6F7F6, hair #E7E9E8, ink
+// #1B1D1C / #505451 / #848A86), so the app sits next to the web inbox without
+// looking like a different product. Dark keeps the same green, tuned for a dark
+// bed. One accent does the interactive work: buttons, the open channel, unread.
 //
 // `scheme` is the single source of truth: `App` syncs it from `colorScheme()`
 // and the window subtree reads it (reading `colorScheme()` inside a window is
@@ -70,32 +72,32 @@ export function palette(): Palette {
       faint: "rgba(255,255,255,0.34)",
       hair: "rgba(255,255,255,0.09)",
       chip: "rgba(255,255,255,0.10)",
-      accent: "#0A84FF",
-      accentSoft: "rgba(10,132,255,0.18)",
+      accent: "#2BC666",
+      accentSoft: "rgba(43,198,102,0.18)",
       bubbleIn: "#262625",
-      bubbleOut: "#0A84FF",
-      onBubbleOut: "#101010",
+      bubbleOut: "#1B4B36",
+      onBubbleOut: "#E7F5EC",
       warn: "#E0B15A",
       danger: "#FF6B60",
       shadow: "rgba(0,0,0,0.55)",
     };
   }
   return {
-    canvas: "#F2F1EF",
-    surface: "#FBFBFA",
-    text: "rgba(0,0,0,0.88)",
-    sub: "rgba(0,0,0,0.55)",
-    faint: "rgba(0,0,0,0.35)",
-    hair: "rgba(0,0,0,0.07)",
-    chip: "rgba(0,0,0,0.055)",
-    accent: "#0A84FF",
-    accentSoft: "rgba(10,132,255,0.12)",
-    bubbleIn: "#FFFFFF",
-    bubbleOut: "#0A84FF",
-    onBubbleOut: "#FFFFFF",
+    canvas: "#EDEFEE",
+    surface: "#FFFFFF",
+    text: "#1B1D1C",
+    sub: "#505451",
+    faint: "#848A86",
+    hair: "#E7E9E8",
+    chip: "#F6F7F6",
+    accent: "#23A455",
+    accentSoft: "#EBF7F0",
+    bubbleIn: "#F6F7F6",
+    bubbleOut: "#E4F7EC",
+    onBubbleOut: "#12503A",
     warn: "#A16207",
     danger: "#D93025",
-    shadow: "rgba(0,0,0,0.16)",
+    shadow: "rgba(27,29,28,0.18)",
   };
 }
 

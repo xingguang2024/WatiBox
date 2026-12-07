@@ -38,7 +38,10 @@ export interface ConversationRow {
   whatsappId?: string;
   displayId?: string;
   contactId?: string;
-  channelType?: string;
+  /** Wati's ChannelType enum: 0 WhatsApp, 1 Instagram, 3 Messenger, 9 TikTok, 11 web chat. */
+  channelType?: number | string;
+  /** The real channel when the account serves several (WhatsApp + Instagram, …). */
+  actualChannelType?: number;
   channelId?: string;
   ticket?: {
     id?: string;

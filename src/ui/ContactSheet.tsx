@@ -57,7 +57,7 @@ export function ContactSheet(props: { onClose: () => void }) {
       </View>
 
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <Avatar name={card()?.name ?? channel?.name ?? "?"} hue={channel?.hue ?? 200} size={44} />
+        <Avatar name={card()?.name ?? channel?.name ?? "?"} hue={channel?.hue ?? 200} size={44} channel={channel?.type} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={{ fontSize: 14, fontWeight: "600", color: p.text }}>
             {card()?.name ?? channel?.name ?? ""}

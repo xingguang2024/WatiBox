@@ -110,6 +110,8 @@ export function WatiConfig(props: { onDone: () => void }) {
           minHeight: 104,
           backgroundColor: p.chip,
           borderRadius: 10,
+          borderWidth: 1,
+          borderColor: p.hair,
           paddingHorizontal: 9,
           paddingVertical: 6,
         }}
@@ -138,7 +140,16 @@ export function WatiConfig(props: { onDone: () => void }) {
       </View>
 
       <Text style={{ fontSize: 9.5, color: p.faint }}>{t("settings.hostLabel")}</Text>
-      <View style={{ backgroundColor: p.chip, borderRadius: 8, paddingHorizontal: 9, paddingVertical: 5 }}>
+      <View
+        style={{
+          backgroundColor: p.chip,
+          borderRadius: 8,
+          borderWidth: 1,
+          borderColor: p.hair,
+          paddingHorizontal: 9,
+          paddingVertical: 5,
+        }}
+      >
         <Input
           value={host()}
           onChange={(e) => host.set(e.value)}

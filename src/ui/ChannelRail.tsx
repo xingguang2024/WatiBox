@@ -54,6 +54,7 @@ export function ChannelRail(props: {
                 name={c.name}
                 hue={c.hue}
                 size={28}
+                channel={c.type}
                 selected={props.selectedId === c.id}
               />
             </View>
