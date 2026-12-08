@@ -29,6 +29,8 @@ import type { Session } from "./session";
 import { demoTemplates, normalizeTemplate, type TemplateSummary } from "./templates";
 import { onSignalR, signalrConnected, startSignalR, stopSignalR } from "./signalr";
 import type { VoiceTake } from "./voice";
+import { remember, uriOf } from "./media";
+import { mimeFor } from "./files";
 import { CHANNEL_LABEL } from "./types";
 import type { Channel, ChannelType, ChatStatus, Message, MessageState, TemplateData } from "./types";
 
@@ -156,9 +158,11 @@ export function toMessage(row: api.MessageRow): Message {
   const at = toMs(row.timestamp) ?? toMs(row.time) ?? toMs(row.created) ?? Date.now();
   const template = toTemplate(row.template);
   const body = (row.text ?? "").trim() || template?.body?.trim() || "";
-  const file = row.media?.fileName;
-  const fallback = row.media?.fileName
-    ? `${TYPE_LABEL[row.type ?? ""] ?? "[附件]"} · ${file}`
+  const kind = (row.type ?? "").toLowerCase();
+  const media = row.media ?? undefined;
+  const fileName = media?.fileName ?? undefined;
+  const fallback = fileName
+    ? `${TYPE_LABEL[row.type ?? ""] ?? "[附件]"} · ${fileName}`
     : TYPE_LABEL[row.type ?? ""] || "[消息]";
 
   return {
@@ -169,7 +173,34 @@ export function toMessage(row: api.MessageRow): Message {
     state: toMessageState(row.statusString ?? row.status),
     kind: "text",
     template,
+    // The timeline only names the bytes (`media.fileName`); the file endpoints
+    // take that name, so the card fetches them the first time it is opened.
+    voice: isVoiceKind(kind)
+      ? { seconds: media?.duration ?? 0, size: media?.size ?? 0, fileName }
+      : undefined,
+    image: isImageKind(kind) ? { fileName } : undefined,
+    file: isFileKind(kind)
+      ? {
+          name: fileName ?? row.text?.trim() ?? "attachment",
+          size: media?.size ?? 0,
+          mime: media?.mimeType ?? mimeFor(fileName ?? ""),
+          fileName,
+        }
+      : undefined,
   };
+}
+
+/** A voice note (`voice`) or an audio file WhatsApp calls `audio`. */
+function isVoiceKind(kind: string): boolean {
+  return kind === "voice" || kind === "audio";
+}
+
+function isImageKind(kind: string): boolean {
+  return kind === "image" || kind === "sticker";
+}
+
+function isFileKind(kind: string): boolean {
+  return kind === "document" || kind === "video";
 }
 
 /** The template payload is an internal shape; keep only what the card draws. */
@@ -182,8 +213,21 @@ function toTemplate(raw: unknown): TemplateData | undefined {
   const carousel = Array.isArray(source.carouselCards)
     ? (source.carouselCards as TemplateData["carouselCards"])
     : undefined;
+  const products = Array.isArray(source.products)
+    ? (source.products as TemplateData["products"])
+    : Array.isArray(source.catalogProducts)
+      ? (source.catalogProducts as TemplateData["products"])
+      : undefined;
+  const order = isObject(source.order)
+    ? (source.order as TemplateData["order"])
+    : isObject(source.orderDetails)
+      ? (source.orderDetails as TemplateData["order"])
+      : undefined;
+  const offer = isObject(source.limitedTimeOffer)
+    ? (source.limitedTimeOffer as TemplateData["limitedTimeOffer"])
+    : undefined;
 
-  if (!body && !header && !buttons && !carousel) return undefined;
+  if (!body && !header && !buttons && !carousel && !products && !order) return undefined;
 
   return {
     name: typeof source.name === "string" ? source.name : undefined,
@@ -192,7 +236,15 @@ function toTemplate(raw: unknown): TemplateData | undefined {
     footer: typeof source.footer === "string" ? source.footer : undefined,
     buttons,
     carouselCards: carousel,
+    products,
+    order,
+    limitedTimeOffer: offer,
+    flow: isObject(source.flow) ? (source.flow as TemplateData["flow"]) : undefined,
   };
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 async function withAuth<T>(fn: () => Promise<T>): Promise<T> {
@@ -461,7 +513,10 @@ export async function sendFileData(
   }
 
   const localId = `local_${Date.now().toString(36)}`;
-  const meta = { name, size, mime };
+  // Keep our own bytes: the card opens them without a round trip.
+  const fileName = `${Date.now().toString(36)}-${name}`;
+  remember(fileName, data);
+  const meta = { name, size, mime, fileName };
 
   patchChannel(channel.id, (c) => ({
     ...c,
@@ -497,6 +552,9 @@ export async function sendVoice(take: VoiceTake): Promise<void> {
   if (!channel) return;
 
   const localId = `local_${Date.now().toString(36)}`;
+  // Keep our own bytes so the note plays back here, not only in WhatsApp.
+  const fileName = `voice-note-${Date.now().toString(36)}.m4a`;
+  remember(fileName, take.data);
   patchChannel(channel.id, (c) => ({
     ...c,
     messages: [
@@ -508,7 +566,7 @@ export async function sendVoice(take: VoiceTake): Promise<void> {
         mine: true,
         state: "pending" as const,
         kind: "text" as const,
-        voice: { seconds: take.seconds, size: take.size },
+        voice: { seconds: take.seconds, size: take.size, uri: uriOf(fileName), fileName },
       },
     ],
   }));

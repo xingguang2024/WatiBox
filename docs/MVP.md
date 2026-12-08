@@ -1056,3 +1056,66 @@ python3 -c "import ctypes; ctypes.CDLL('target/runner/deps/librustversion-*.dyli
 - `rustup component add rust-src --toolchain stable` 之前是坏的（残留 `lib/rustlib/src/rust/library/.cargo/config.toml` 和 `manifest-rust-src`），已清掉并装好——这解决的是 nsh 想 build-std 时的组件冲突，但 dylib 损坏仍在。
 
 结论：本地验收走 CI（`.github/workflows/package.yml`，PR 或 tag 上跑），或者把这条链接器的毛病单独修。装到 `/Applications` 的那个包是 10:41 构建的（改前），所以 plist 里还没有用途说明——**重打包装上之后麦克风才会真的弹框**。
+
+## 47. 会话细节：语音播放、图片/文件预览、模板交互（2026-12-08）
+
+会话里的东西以前只是「画出来」，点了没反应。这一轮把「点下去有结果」补齐。
+
+### 字节从哪来
+
+时间线里只给 `media { fileName, mimeType, size }`，没有 URL 也没有 base64；所以新增了一条统一的媒体通道：
+
+| 步骤 | 在哪 |
+| --- | --- |
+| 下载 | `api.downloadMedia(fileName)` → `GET /api/file/download?fileName=`（带 Bearer），返回 base64 |
+| 落盘 | nshm `Files.save(name, base64)` → `~/Library/Caches/com.watibox.app/media/<name>`；`Files.cached(name)` 查、`Files.open(path)`、`Files.reveal(path)`、`Files.external(url)` 交给系统 |
+| 缓存 | `src/media.ts`：`ensure(name)` 单飞下载 + 信号发布路径，`uriOf(name)` 给 `Image`/`AudioPlayer` 用 `file:` 形式 |
+
+自己发的文件/语音在发的那一刻就 `remember()` 落盘，所以离线也能点开自己的东西。
+
+### 语音：点一下就能听
+
+`VoiceCard` 从静态图标变成播放器：点 ▶ 播放、再点停，波形按播放进度点亮，时间从 `0:09` 变成 `0:03 / 0:09`。
+
+- 播放器是 `AudioPlayer`（流式），单例：`src/playback.ts` 里同一时刻只留一个，切到另一条自动停掉上一条
+- 收到的语音先 `ensure()` 下载再播；自己刚录的直接播缓存
+- 长度：服务端给了 `media.duration` 就用，没给等播放器 `load` 后补上
+- 放不出来（无音频设备 / 无 `audio` 能力 / 文件坏了）在输入框上方说一句「无法播放这条语音」，不是静默失败
+
+### 图片与文件
+
+- `image`/`sticker` → `ImageBubble` 缩略图（236×168），点开 `Lightbox`：整屏压暗 + `objectFit: contain`，点任意位置关闭
+- `document`/`video` → `FileCard`：左键用默认应用打开（PDF 进预览），右键菜单「打开 / 在 Finder 中显示」
+- 模板里的头图、轮播卡图同样走 lightbox
+
+### 模板
+
+| 能力 | 行为 |
+| --- | --- |
+| `URL` 按钮 | 系统浏览器打开（`Files.external`，`javascript:`/`data:` 直接拒） |
+| `CALL` 按钮 | `tel:` 交给系统 |
+| `COPY_CODE` | 写剪贴板（`b.code` 优先），按钮原地变「已复制 ✓」1.6 秒 |
+| `FLOW` / 结账 | 没有 URL 时提示「这个流程只能在 WhatsApp 里完成」；有 URL 就打开 |
+| `QUICK_REPLY` | 沿用旧行为：把按钮文案发出去 |
+| 轮播卡片 | 每张卡自己的按钮（≤2）现在能点，图可点开 lightbox |
+| `products`（目录/多商品） | 行式列表：缩略图 + 名称 + 描述 + 价格，整行可点跳商品页 |
+| `order`（订单明细/付款请求） | 单号 + 状态胶囊 + 行项（`×数量`）+ 小计/运费/税/合计 |
+| `limitedTimeOffer` | 琥珀色胶囊（时效倒计时留给下一轮，服务端 `expiresAt` 已在模型里） |
+
+数据入口仍是 `live.ts` 的 `toTemplate()`，新增 `products` / `catalogProducts`、`order` / `orderDetails`、`flow`、`limitedTimeOffer` 的防御性提取——字段没有就整块不画，不会报错。
+
+### 演示数据
+
+- 新增 `assets/demo/*.jpg`（Pillow 画的渐变占位图）和 `assets/voice/note.m4a`（`say` 生成的 4.6s 样音）
+- Josh 的轮播有了图和卡片按钮；Meera 收到一条目录模板；Rodrigo 收到订单明细（含 FLOW 付款 + COPY_CODE）；Ana 收到限时优惠；Diego 发了张「纸箱」照片，用来验 lightbox
+
+### 测试
+
+`tools/features.test.tsx` 新增 4 条：
+
+- 订单模板渲染单号/行项/合计/状态，`COPY_CODE` 点完出现「Copied ✓」
+- 目录模板列出商品与价格
+- 点图片打开 lightbox、再点关闭（用 `viewStyle("id:lightbox")` 断言）
+- 语音条：无声卡的环境里必须提示「无法播放」，不能假装在播
+
+截图新增 4 张：`template-order.png`、`template-catalog.png`、`template-offer.png`、`lightbox.png`（外加 `chat-photo.png`）。

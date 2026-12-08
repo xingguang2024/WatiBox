@@ -199,4 +199,5 @@ ext/watibox-native/src/
 - [ ] `security-framework` 读写 Keychain（ad-hoc 签名下的 ACL 行为）
 - [ ] `notify` 在 `~/WatiBox` 上的事件去抖与重命名语义
 - [x] `AVAudioRecorder` 的 `NSMicrophoneUsageDescription` 注入（`nsh.json` `macos.infoPlist` / `infoPlistStrings`）—— 2026-12-08 接上（见 `docs/MVP.md` 46）
+- [x] `AudioPlayer` 在打包版里的 `audio` 能力与 `file:` 源 —— 语音播放（见 `docs/MVP.md` 47），能力由导入自动推导，待打包后实测
 - [ ] 2000 行虚拟列表 + 图片混排的帧率

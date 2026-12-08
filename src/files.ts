@@ -56,3 +56,43 @@ export function readDropped(uri: string): DroppedFile | null {
     return null;
   }
 }
+
+/** Writes base64 bytes into the media cache; the path, or null. */
+export function saveBytes(name: string, data: string): string | null {
+  if (!name || !data) return null;
+  try {
+    const path = Files.save(name, data);
+    return path || null;
+  } catch {
+    return null;
+  }
+}
+
+/** The cached path of a file already written, or null. */
+export function cachedPath(name: string): string | null {
+  if (!name) return null;
+  try {
+    const path = Files.cached(name);
+    return path || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Opens a cached file with its default app; false where nothing opened it. */
+export function openPath(path: string): boolean {
+  try {
+    return Files.open(path);
+  } catch {
+    return false;
+  }
+}
+
+/** Shows a cached file in Finder. */
+export function revealPath(path: string): boolean {
+  try {
+    return Files.reveal(path);
+  } catch {
+    return false;
+  }
+}

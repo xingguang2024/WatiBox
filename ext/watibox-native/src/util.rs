@@ -33,6 +33,40 @@ pub fn json_string(value: &str) -> String {
     out
 }
 
+/// The bytes a base64 string carries; empty where it is malformed.
+pub fn unbase64(text: &str) -> Vec<u8> {
+    fn value(byte: u8) -> Option<u8> {
+        Some(match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        })
+    }
+
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let mut buffer = 0u32;
+    let mut bits = 0u32;
+    for byte in text.bytes() {
+        if byte == b'=' || byte.is_ascii_whitespace() {
+            continue;
+        }
+        let Some(v) = value(byte) else {
+            return Vec::new();
+        };
+        buffer = (buffer << 6) | v as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buffer >> bits) as u8);
+            buffer &= (1 << bits) - 1;
+        }
+    }
+    out
+}
+
 /// `file:///Users/a%20b.pdf` → `/Users/a b.pdf`.
 pub fn file_path(uri: &str) -> String {
     let path = uri.strip_prefix("file://").unwrap_or(uri);

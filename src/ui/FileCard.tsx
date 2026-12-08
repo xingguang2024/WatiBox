@@ -3,14 +3,25 @@ import { bytes, extension } from "../format";
 import { palette } from "../theme";
 import type { FileMeta } from "../types";
 
-/** An attachment: the extension badge, the name, the size. */
-export function FileCard(props: { file: FileMeta; mine: boolean }) {
+/** An attachment: the extension badge, the name, the size; press to open it. */
+export function FileCard(props: {
+  file: FileMeta;
+  mine: boolean;
+  onPress?: () => void;
+  onContextMenu?: (at?: { x: number; y: number }) => void;
+}) {
   const p = palette();
   const fg = props.mine ? p.onBubbleOut : p.text;
   const sub = props.mine ? "rgba(255,255,255,0.66)" : p.sub;
 
   return (
     <View
+      onPress={props.onPress}
+      onContextMenu={
+        props.onContextMenu
+          ? (event) => props.onContextMenu?.(event?.pagePosition)
+          : undefined
+      }
       style={{
         maxWidth: 268,
         flexDirection: "row",
@@ -22,7 +33,9 @@ export function FileCard(props: { file: FileMeta; mine: boolean }) {
         backgroundColor: props.mine ? p.bubbleOut : p.bubbleIn,
         borderWidth: props.mine ? 0 : 1,
         borderColor: p.hair,
+        cursor: props.onPress ? "pointer" : "default",
       }}
+      hoverStyle={props.onPress ? { opacity: 0.94 } : undefined}
     >
       <View
         style={{

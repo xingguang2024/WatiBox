@@ -11,7 +11,7 @@ mechanisms were carried over and which were deliberately left out.
 ```sh
 nsh run        # the panel; the session lives in the app's Storage, pasted in the connect sheet
 nsh check      # type check
-nsh test       # 55 tests, headless
+nsh test       # 63 tests, headless
 nsh package --target macos
 ```
 
@@ -22,10 +22,11 @@ nsh package --target macos
   "open inbox / quit".
 - **Panel**: 392×560, drag anywhere on the header, fades in from the tray and out on blur.
 - **List**: 6 filter segments with counts, a search field, stacked avatar rail, load-more, all with hover/press motion.
-- **Chat**: text, files (picker or drag a file onto the thread), voice notes (the bundle declares
-  `NSMicrophoneUsageDescription`, and the first press raises the grant prompt), WhatsApp templates rendered with
-  header/body/footer/buttons/carousel, quotes, reactions, resend, saved replies, tags, ticket actions
-  (assign / pending / resolved), contact sheet.
+- **Chat**: text, files (picker or drag a file onto the thread — press one to open it, right-click for Finder),
+  photos with a lightbox, voice notes that play (the bundle declares `NSMicrophoneUsageDescription`, and the
+  first press raises the grant prompt), WhatsApp templates rendered with header/body/footer/buttons/carousel,
+  catalogs (`products`), order and payment details, limited-time offers, quotes, reactions, resend, saved
+  replies, tags, ticket actions (assign / pending / resolved), contact sheet.
 - **Data**: REST against `/{tenantId}/api/...`, plus a hand-written SignalR client for `/chat` — with the 20s list
   poll demoted to a 60s safety net while the hub is connected.
 
@@ -70,6 +71,8 @@ src/
   session.ts            paste-a-profile login, stored per user
   signalr.ts            hub client: handshake, 0x1E framing, ping, backoff
   files.ts, voice.ts    nshm wrappers (dropped files, recording)
+  media.ts              the media cache: download, save, `file:` URIs, open/reveal
+  playback.ts           the one voice-note player the cards drive
   motion.ts             durations, easing, the mount-then-flip helper
   ui/                   Avatar, ChannelList, ChannelRail, Chat, Composer, sheets…
 ext/watibox-native/   the Rust half: menu_faces, voice, files, util
@@ -85,3 +88,7 @@ tools/                  screenshot and drop-a-file tests
 - The API is an internal UI contract with no compatibility promise: `live.ts` treats every field as optional and
   degrades to a placeholder rather than throwing.
 - Ticket endpoints take a **ticket id**, not a conversation id.
+- **If the nshm's generated declarations look stale** (`Files.save is not a function` in `nsh check`, a d.ts that keeps an old signature), rebuild with the official toolchain's cargo: `rm -f .nsh/rust/description.json .nsh/types/watibox-native.d.ts` then
+  `PATH="$(rustup which --toolchain 1.97.1 cargo 2>/dev/null | xargs dirname):$PATH" nsh build`. A non-stock
+  cargo on `PATH` (this machine had a patched one) can serve a cached "describe" binary and write yesterday's
+  declarations.

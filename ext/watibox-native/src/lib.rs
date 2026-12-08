@@ -23,6 +23,13 @@ mod util;
 mod files;
 
 #[cfg(target_os = "macos")]
+#[path = "platform_files.rs"]
+mod platform_files;
+#[cfg(not(target_os = "macos"))]
+#[path = "platform_files_stub.rs"]
+mod platform_files;
+
+#[cfg(target_os = "macos")]
 #[path = "voice.rs"]
 mod platform_voice;
 #[cfg(not(target_os = "macos"))]
@@ -42,7 +49,7 @@ fn native(registry: &mut Registry) {
         .module::<Clipboard>();
 }
 
-/// Reading a dropped file (the drag gives `file:` URLs, not bytes).
+/// Reading a dropped file, and the media the panel plays and opens.
 #[module]
 pub struct Files;
 
@@ -51,6 +58,31 @@ impl Files {
     /// `{"data","size","name"}` base64, or an empty string.
     pub fn read(uri: String) -> String {
         files::read(uri)
+    }
+
+    /// Writes base64 `data` as `name` in the media cache; its path, or `""`.
+    pub fn save(name: String, data: String) -> String {
+        files::save(name, data)
+    }
+
+    /// The cached path of `name`, or `""` when it was never saved.
+    pub fn cached(name: String) -> String {
+        files::cached(name)
+    }
+
+    /// Opens a saved path with its default app; false where nothing did.
+    pub fn open(path: String) -> bool {
+        files::open(path)
+    }
+
+    /// Shows a saved path in Finder; false where there is none.
+    pub fn reveal(path: String) -> bool {
+        files::reveal(path)
+    }
+
+    /// Opens a URL outside the app (a link, `tel:`, `mailto:`, a Flow).
+    pub fn external(url: String) -> bool {
+        files::external(url)
     }
 }
 

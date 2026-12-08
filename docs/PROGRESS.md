@@ -38,12 +38,16 @@
 
 | 能力 | 状态 | 说明 |
 | --- | --- | --- |
-| 读消息 | 🌐 | 200，`result.items`，元素是 event 形状（`eventType`/`timelineAt`/`ticketId`） |
+| 读消息 | 🌐 | 200，`result.items`，元素是 event 形状（`eventType`/`timelineAt`/`ticketId`）；图片/文件/语音/模板各自落到自己的卡片 |
 | 往上翻历史 | ⏳ | `lastId` = 当前最早一条 |
 | 发文本 | 🌐 | `sendMessage`，带 `localMessageId` 幂等键 |
-| 发文件 | ⏳ | base64 内联，8MB 上限；拖拽进对话区可用 |
-| 发语音 | ⏳ | `AVAudioRecorder` nshm 已通；`NSMicrophoneUsageDescription` 写进 `nsh.json`，未询问时自动弹权限并接着录；**dev host 仍无用途说明，只能打包后测** |
+| 发文件 | ⏳ | base64 内联，8MB 上限；拖拽进对话区可用；自己发的文件点开即看 |
+| 发语音 | ⏳ | `AVAudioRecorder` nshm 已通；`NSMicrophoneUsageDescription` 写进 `nsh.json`，未询问时自动弹权限并接着录；**语音条可点击播放**（`AudioPlayer`，自己发的用缓存、收到的走 `/api/file/download`） |
 | 发模板 | ⏳ | `createNewMessageByIdentifier`，header/body/footer/按钮/轮播都渲染 |
+| 模板交互 | ✅ | URL/CALL 用系统打开，COPY_CODE 写入剪贴板并回「已复制」，FLOW/结账提示在 WhatsApp 内完成；轮播卡片各自的按钮 |
+| 目录 / 订单 | ✅ | `products` 列表（图/名/价/跳转）、`order` 明细（行项/小计/运费/税/合计/状态）、限时优惠胶囊 |
+| 图片预览 | ✅ | 缩略图 + 点击整屏 lightbox（`docs/shots/lightbox.png`） |
+| 文件打开 | ✅ | 点卡片或右键：默认应用打开 / 在 Finder 中显示，字节按 `fileName` 下载并缓存 |
 | 引用 / 回应 / 重发 | ⏳ | 右键原生菜单；回应的 `from` 暂传 `null`，可能被拒 |
 | 快捷回复 | 🌐 | `{items:[{id,name,text,media}]}`，与解析一致 |
 | 联系人侧栏 | 🌐 | 200，字段是 `firstName`/`fullName`/`phone` |
@@ -68,11 +72,11 @@
 
 | 项目 | 数值 |
 | --- | --- |
-| 自动化测试 | **54 passed, 0 failed**（`nsh test`） |
+| 自动化测试 | **63 passed, 0 failed**（`nsh test`） |
 | CI 打包 | ✅ GitHub Actions（macOS arm64）：check → test → package → 上传 zip；打 `v*` 标签自动发 Release |
 | 类型检查 | 无警告（`nsh check`） |
 | Rust clippy | `src/` 下 0 警告 |
-| 截图 | `docs/shots/` 20 张（列表/会话/模板/语音/标签/搜索/深色…） |
+| 截图 | `docs/shots/` 24 张（列表/会话/模板/目录/订单/限时优惠/图片 lightbox/语音/标签/搜索/深色…） |
 | 代码量 | 41 个源文件，约 6.1k 行（含 Rust 与文档） |
 
 ### 测试都在测什么
@@ -86,7 +90,7 @@
 | `src/templates.test.ts` | 模板规范化 |
 | `tools/drop.test.tsx` | 真拖一个 PDF 进去，断言文件名和 `69 B` |
 | `tools/features.test.tsx` | 搜索、快捷回复、右键菜单项、加标签、浮层不透明、设置面板/语言/主题 |
-| `tools/shots.test.tsx` | 13 张截图 |
+| `tools/shots.test.tsx` | 17 张截图 |
 
 ---
 

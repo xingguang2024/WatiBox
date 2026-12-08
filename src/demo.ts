@@ -3,6 +3,11 @@
 // (see src/api.ts). Names, numbers and copy mirror a real Wati team inbox.
 
 import type { Channel, Message, TemplateData } from "./types";
+import noteAudio from "../assets/voice/note.m4a";
+import linen from "../assets/demo/linen.jpg";
+import wool from "../assets/demo/wool.jpg";
+import silk from "../assets/demo/silk.jpg";
+import studio from "../assets/demo/studio.jpg";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -15,8 +20,21 @@ function fileMsg(id: string, name: string, size: number, mime: string, at: numbe
   return { id, text: name, at, mine, state, kind: "text", file: { name, size, mime } };
 }
 
+function imageMsg(id: string, uri: string, at: number, mine: boolean, state?: Message["state"]): Message {
+  return { id, text: "[photo]", at, mine, state, kind: "text", image: { uri } };
+}
+
+/** The demo voice notes play the same bundled clip; the lengths are its own. */
 function voiceMsg(id: string, seconds: number, at: number, mine: boolean, state?: Message["state"]): Message {
-  return { id, text: "语音", at, mine, state, kind: "text", voice: { seconds, size: Math.round(seconds * 8000) } };
+  return {
+    id,
+    text: "语音",
+    at,
+    mine,
+    state,
+    kind: "text",
+    voice: { seconds, size: Math.round(seconds * 8000), uri: noteAudio },
+  };
 }
 
 function tpl(
@@ -64,6 +82,22 @@ export function seed(): Channel[] {
         },
         "read",
       ),
+      tpl(
+        "m7",
+        now - 2 * MIN,
+        true,
+        {
+          header: { typeString: "text", text: "Última chamada" },
+          body: "O cupom de 12% para o próximo pedido expira hoje à meia-noite.",
+          footer: "Clare AI · Ofertas",
+          limitedTimeOffer: { text: "12% off · termina hoje", expiresAt: now + 9 * HOUR },
+          buttons: [
+            { text: "Finalizar no WhatsApp", subType: "FLOW" },
+            { text: "Copiar cupom", subType: "COPY_CODE", code: "CLARE12" },
+          ],
+        },
+        "read",
+      ),
 
     ],
   };
@@ -88,9 +122,24 @@ export function seed(): Channel[] {
         body: "Three looks from the new collection — tap one and tell me which to shoot first.",
         footer: "Preview · 3 looks",
         carouselCards: [
-          { title: "Look 01", subtitle: "Linen, sand" },
-          { title: "Look 02", subtitle: "Wool, ink" },
-          { title: "Look 03", subtitle: "Silk, moss" },
+          {
+            title: "Look 01",
+            subtitle: "Linen, sand",
+            imageUrl: linen.url,
+            buttons: [{ text: "Pick 01", subType: "QUICK_REPLY" }],
+          },
+          {
+            title: "Look 02",
+            subtitle: "Wool, ink",
+            imageUrl: wool.url,
+            buttons: [{ text: "Pick 02", subType: "QUICK_REPLY" }],
+          },
+          {
+            title: "Look 03",
+            subtitle: "Silk, moss",
+            imageUrl: silk.url,
+            buttons: [{ text: "Pick 03", subType: "QUICK_REPLY" }],
+          },
         ],
         buttons: [{ text: "See all", subType: "URL", url: "https://wati.io" }],
       }),
@@ -112,6 +161,34 @@ export function seed(): Channel[] {
       msg("r3", "Perfecto. ¿Me pasas la factura a nombre de la empresa?", now - 25 * HOUR, false),
       msg("r4", "Claro, necesito el RFC y la razón social.", now - 24.5 * HOUR, true, "read"),
       msg("r5", "Te los mando en un rato 🙌", now - 2 * HOUR, false),
+      tpl(
+        "r6",
+        now - 90 * MIN,
+        true,
+        {
+          header: { typeString: "text", text: "Pedido #1042" },
+          body: "Tu plan anual queda reservado con el 15%. Confirma antes del viernes y lo dejamos listo.",
+          footer: "Clare AI · Facturación",
+          order: {
+            orderNumber: "1042",
+            status: "AWAITING_PAYMENT",
+            currency: "MXN $",
+            items: [
+              { name: "Plan anual · Pro", quantity: 1, price: "5,949.00" },
+              { name: "Asiento adicional", quantity: 2, price: "1,198.00" },
+            ],
+            subtotal: "8,345.00",
+            tax: "1,335.20",
+            total: "9,680.20",
+          },
+          limitedTimeOffer: { text: "15% off · hasta el viernes", expiresAt: now + 5 * HOUR },
+          buttons: [
+            { text: "Pagar ahora", subType: "FLOW" },
+            { text: "Copiar referencia", subType: "COPY_CODE", code: "MX-1042" },
+          ],
+        },
+        "read",
+      ),
     ],
   };
 
@@ -129,6 +206,35 @@ export function seed(): Channel[] {
       msg("n2", "It drops next Tuesday. Want a preview link?", now - 7.8 * HOUR, true, "delivered"),
       msg("n3", "Yes please!", now - 7.5 * HOUR, false),
       msg("n4", "Sent it to your email — subject line “Preview · SS26”.", now - 7.4 * HOUR, true, "read"),
+      tpl("n5", now - 6 * HOUR, false, {
+        header: { typeString: "text", text: "SS26 · pre-orders" },
+        body: "These three ship from Tuesday. Tap one to open it in the shop.",
+        footer: "Catalog · 3 items",
+        products: [
+          {
+            name: "Linen overshirt",
+            description: "Sand · S–XL",
+            price: "₹4,200",
+            imageUrl: linen.url,
+            url: "https://wati.io",
+          },
+          {
+            name: "Merino scarf",
+            description: "Ink · one size",
+            price: "₹2,150",
+            imageUrl: wool.url,
+            url: "https://wati.io",
+          },
+          {
+            name: "Moss silk bandana",
+            description: "Moss · 50 cm",
+            price: "₹1,480",
+            imageUrl: silk.url,
+            url: "https://wati.io",
+          },
+        ],
+        buttons: [{ text: "Open catalog", subType: "URL", url: "https://wati.io" }],
+      }),
     ],
   };
 
@@ -145,6 +251,7 @@ export function seed(): Channel[] {
       msg("d1", "Hola, el pedido llegó con una caja abollada.", now - 50 * HOUR, false),
       msg("d2", "Lo siento. ¿Puedes enviarme una foto de la caja?", now - 49 * HOUR, true, "read"),
       msg("d3", "Claro, aquí va.", now - 48 * HOUR, false),
+      imageMsg("d3b", studio.url, now - 47.9 * HOUR, false),
       msg("d4", "Gracias. Te envío un reemplazo sin coste, sale mañana.", now - 47 * HOUR, true, "read"),
       msg("d5", "Perfecto, muchas gracias por la rapidez.", now - 46 * HOUR, false),
     ],

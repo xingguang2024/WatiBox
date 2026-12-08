@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { effect, Picker, Scroll, signal, Text, View } from "nsh";
+import { effect, Image, Picker, Scroll, signal, Text, View } from "nsh";
 import { clock, dayLabel, windowLeft } from "../format";
 import { currentChannel, draft, live, retry, sendFileDemo, sendTemplateDemo, sendVoiceDemo } from "../state";
 import { submit } from "../actions";
@@ -18,10 +18,13 @@ import {
   sendVoice,
 } from "../live";
 import { FileCard } from "./FileCard";
+import { ImageBubble } from "./ImageBubble";
 import { VoiceCard } from "./VoiceCard";
 import { InboxActions } from "./InboxActions";
 import { ContactSheet } from "./ContactSheet";
 import { micStatus, requestMic, startRecording, stopRecording } from "../voice";
+import { openAttachment, openExternal, revealAttachment } from "../media";
+import { playbackError } from "../playback";
 import { readDropped } from "../files";
 import { Menu } from "nsh/desktop";
 import { ReplyPicker } from "./ReplyPicker";
@@ -49,6 +52,8 @@ const repliesOpen = signal(false);
 const attachError = signal("");
 const recording = signal(false);
 const elapsed = signal(0);
+/** The picture the lightbox shows. */
+const preview = signal<string | null>(null);
 let recordingTimer: number | undefined;
 /** Watches the grant while the system prompt is up. */
 let micTimer: number | undefined;
@@ -127,6 +132,11 @@ export function Chat(props: { onBack: () => void }) {
     return () => clearTimeout(timer);
   });
 
+  // A voice note that could not play says so in the composer's error line.
+  effect(() => {
+    if (playbackError()) attachError.set(t("chat.playFailed"));
+  });
+
   if (!channel()) return null;
 
   function toggleVoice(): void {
@@ -199,6 +209,30 @@ export function Chat(props: { onBack: () => void }) {
         attachError.set(t("chat.micDenied"));
       }
     }, 400);
+  }
+
+  /** Right-click on a file card: open it, or show it in Finder. */
+  function fileMenu(m: Message, at?: { x: number; y: number }): void {
+    const name = m.file?.fileName;
+    if (!name) {
+      attachError.set(t("chat.mediaUnavailable"));
+      return;
+    }
+    void Menu.popup(
+      [
+        {
+          label: t("chat.openFile"),
+          onSelect: () =>
+            void openAttachment(name).catch(() => attachError.set(t("chat.mediaUnavailable"))),
+        },
+        {
+          label: t("chat.revealFile"),
+          onSelect: () =>
+            void revealAttachment(name).catch(() => attachError.set(t("chat.mediaUnavailable"))),
+        },
+      ],
+      at,
+    );
   }
 
   /** Right-click on a bubble: quote it, react to it, resend it. */
@@ -423,14 +457,39 @@ export function Chat(props: { onBack: () => void }) {
                 }}
               >
                 {m.voice ? (
-                  <VoiceCard seconds={m.voice.seconds} mine={m.mine} />
+                  <VoiceCard
+                    id={m.id}
+                    seconds={m.voice.seconds}
+                    mine={m.mine}
+                    uri={m.voice.uri}
+                    fileName={m.voice.fileName}
+                    onError={(message) => attachError.set(message)}
+                  />
+                ) : m.image ? (
+                  <ImageBubble
+                    mine={m.mine}
+                    uri={m.image.uri}
+                    fileName={m.image.fileName}
+                    onOpen={(uri) => preview.set(uri)}
+                    onError={(message) => attachError.set(message)}
+                  />
                 ) : m.file ? (
-                  <FileCard file={m.file} mine={m.mine} />
+                  <FileCard
+                    file={m.file}
+                    mine={m.mine}
+                    onPress={() => void openAttachment(m.file?.fileName).catch(() => attachError.set(t("chat.mediaUnavailable")))}
+                    onContextMenu={(at) => fileMenu(m, at)}
+                  />
                 ) : m.template ? (
                   <TemplateMessage
                     template={m.template}
                     mine={m.mine}
                     onReply={(text) => submit(text)}
+                    onOpenLink={(url) => {
+                      if (!openExternal(url)) attachError.set(t("chat.linkFailed"));
+                    }}
+                    onOpenImage={(uri) => preview.set(uri)}
+                    onFlow={() => attachError.set(t("chat.flowHint"))}
                   />
                 ) : (
                 <View
@@ -558,6 +617,40 @@ export function Chat(props: { onBack: () => void }) {
           }}
         />
       ) : null}
+
+      {preview() ? <Lightbox uri={preview() ?? ""} onClose={() => preview.set(null)} /> : null}
+    </View>
+  );
+}
+
+/** A picture over the whole panel: the scrim, the image, a click to close. */
+function Lightbox(props: { uri: string; onClose: () => void }) {
+  const shown = appears();
+
+  return (
+    <View
+      testID="lightbox"
+      onPress={props.onClose}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: "rgba(0,0,0,0.82)",
+        cursor: "pointer",
+        ...enter(shown(), 8),
+      }}
+    >
+      <Image
+        src={props.uri}
+        style={{ width: 368, height: 500, objectFit: "contain" }}
+      />
+      <Text style={{ position: "absolute", top: 10, right: 12, fontSize: 12, color: "rgba(255,255,255,0.72)" }}>
+        {t("chat.closePreview")}
+      </Text>
     </View>
   );
 }

@@ -209,3 +209,40 @@ test("panel — Arabic mirrors the layout", async () => {
   await app.wait(250);
   await shoot(app, "docs/shots/settings-ar.png");
 });
+
+test("panel — order and payment template", async () => {
+  const app = await open("../App.tsx", { width: 392, height: 560, platform: "web" });
+  await app.setColorScheme("light");
+  await app.press("Rodrigo Salas");
+  await app.wait(300);
+  await shoot(app, "docs/shots/template-order.png");
+});
+
+test("panel — catalog template", async () => {
+  const app = await open("../App.tsx", { width: 392, height: 560, platform: "web" });
+  await app.setColorScheme("light");
+  await app.press("Meera Nair");
+  await app.wait(300);
+  await shoot(app, "docs/shots/template-catalog.png");
+});
+
+test("panel — limited time offer", async () => {
+  const app = await open("../App.tsx", { width: 392, height: 560, platform: "web" });
+  await app.setColorScheme("light");
+  await app.press("Ana Duarte");
+  await app.wait(300);
+  await shoot(app, "docs/shots/template-offer.png");
+});
+
+test("panel — photo in the lightbox", async () => {
+  const app = await open("../App.tsx", { width: 392, height: 560, platform: "web" });
+  await app.setColorScheme("light");
+  await app.press("Resolved");
+  await app.wait(150);
+  await app.press("Diego Fuentes");
+  await app.wait(300);
+  await shoot(app, "docs/shots/chat-photo.png");
+  await app.press("id:image-bubble");
+  await app.wait(200);
+  await shoot(app, "docs/shots/lightbox.png");
+});

@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { Image, Scroll, Text, View } from "nsh";
+import { Clipboard, Image, Scroll, signal, Text, View } from "nsh";
 import { palette } from "../theme";
 import type { TemplateButton, TemplateCard, TemplateData } from "../types";
 
@@ -11,34 +11,70 @@ function mediaLabel(kind: string): string {
   return t("template.attachment");
 }
 
-function isLink(button: TemplateButton): boolean {
-  return button.subType === "URL" || button.type === 7 || Boolean(button.url);
-}
-
 function headerLabel(header: NonNullable<TemplateData["header"]>): string {
   const kind = typeof header.typeString === "string" ? header.typeString.toLowerCase() : "";
   return mediaLabel(kind);
 }
 
-/** A WhatsApp template: header, body, footer, buttons, carousel. */
-export function TemplateMessage(props: {
-  template: TemplateData;
-  mine: boolean;
+/** Where a button goes: `link` opens outside, the rest answer here. */
+type ButtonKind = "link" | "call" | "copy" | "flow" | "reply";
+
+function kindOf(button: TemplateButton): ButtonKind {
+  const sub = (button.subType ?? "").toUpperCase();
+  if (button.url || sub === "URL" || sub === "WEBSITE" || button.type === 7) return "link";
+  if (button.phoneNumber || sub === "CALL" || sub === "PHONE_NUMBER") return "call";
+  if (sub === "COPY_CODE" || sub === "OTP") return "copy";
+  if (sub === "FLOW") return "flow";
+  return "reply";
+}
+
+function hrefOf(button: TemplateButton): string {
+  const kind = kindOf(button);
+  if (kind === "call") return button.phoneNumber ? `tel:${button.phoneNumber.replace(/\s+/g, "")}` : "";
+  return button.url ?? "";
+}
+
+/** `$18.00`: the server usually sends the string, a bare number gets one unit. */
+function money(value: string | number | undefined, currency?: string): string {
+  if (value === undefined || value === null || value === "") return "";
+  if (typeof value === "number") return `${currency ?? ""}${value.toFixed(2)}`;
+  return String(value);
+}
+
+/** What a template's buttons report; the panel decides what to do with it. */
+export interface TemplateActions {
   onReply?: (text: string) => void;
-}) {
+  onOpenLink?: (url: string) => void;
+  /** A picture the lightbox shows. */
+  onOpenImage?: (uri: string) => void;
+  /** A flow (checkout, booking) the app cannot host. */
+  onFlow?: (name: string) => void;
+}
+
+const copyNotice = signal("");
+
+/** A WhatsApp template: header, body, footer, buttons, carousel, catalog, order. */
+export function TemplateMessage(
+  props: { template: TemplateData; mine: boolean } & TemplateActions,
+) {
   const p = palette();
-  const t = props.template;
+  const tpl = props.template;
 
   const fg = props.mine ? p.onBubbleOut : p.text;
   const sub = props.mine ? "rgba(255,255,255,0.66)" : p.sub;
   const hair = props.mine ? "rgba(255,255,255,0.18)" : p.hair;
   const fill = props.mine ? "rgba(255,255,255,0.12)" : p.chip;
 
-  const header = t.header;
+  const header = tpl.header;
   const kind = typeof header?.typeString === "string" ? header.typeString.toLowerCase() : "";
-  const isDocument = kind === "document" || (!header?.link && Boolean(header?.fileName) && kind !== "image" && kind !== "video");
+  const isDocument =
+    kind === "document" || (!header?.link && Boolean(header?.fileName) && kind !== "image" && kind !== "video");
   const isMedia = !isDocument && (Boolean(header?.link) || kind === "image" || kind === "video");
   const hasMedia = isDocument || isMedia;
+
+  const offer = tpl.limitedTimeOffer;
+  const products = tpl.products ?? [];
+  const order = tpl.order;
 
   return (
     <View
@@ -53,7 +89,15 @@ export function TemplateMessage(props: {
     >
       {hasMedia && header ? (
         header.link ? (
-          <Image src={header.link} style={{ width: 300, height: 130, objectFit: "cover" }} />
+          <View
+            onPress={() =>
+              kind === "document" ? props.onOpenLink?.(header.link ?? "") : props.onOpenImage?.(header.link ?? "")
+            }
+            style={{ cursor: "pointer" }}
+            hoverStyle={{ opacity: 0.94 }}
+          >
+            <Image src={header.link} style={{ width: 300, height: 130, objectFit: "cover" }} />
+          </View>
         ) : isDocument ? (
           <View
             style={{
@@ -90,18 +134,18 @@ export function TemplateMessage(props: {
         )
       ) : null}
 
-      <View style={{ paddingHorizontal: 11, paddingTop: hasMedia ? 9 : 9, paddingBottom: 8, gap: 4 }}>
+      <View style={{ paddingHorizontal: 11, paddingTop: 9, paddingBottom: 8, gap: 4 }}>
         {header?.typeString === "text" && header.text ? (
           <Text style={{ fontSize: 13.5, fontWeight: "600", lineHeight: 18, color: fg }}>{header.text}</Text>
         ) : null}
 
-        {t.body ? (
-          <Text style={{ fontSize: 13, lineHeight: 18.5, letterSpacing: -0.1, color: fg }}>{t.body}</Text>
+        {tpl.body ? (
+          <Text style={{ fontSize: 13, lineHeight: 18.5, letterSpacing: -0.1, color: fg }}>{tpl.body}</Text>
         ) : null}
 
-        {t.footer ? <Text style={{ fontSize: 10.5, color: sub, marginTop: 1 }}>{t.footer}</Text> : null}
+        {tpl.footer ? <Text style={{ fontSize: 10.5, color: sub, marginTop: 1 }}>{tpl.footer}</Text> : null}
 
-        {t.limitedTimeOffer?.text ? (
+        {offer?.text ? (
           <View
             style={{
               alignSelf: "flex-start",
@@ -112,54 +156,88 @@ export function TemplateMessage(props: {
               backgroundColor: props.mine ? "rgba(255,255,255,0.16)" : "rgba(180,83,9,0.10)",
             }}
           >
-            <Text style={{ fontSize: 9.5, color: props.mine ? fg : p.warn }}>{t.limitedTimeOffer.text}</Text>
+            <Text style={{ fontSize: 9.5, color: props.mine ? fg : p.warn }}>{offer.text}</Text>
           </View>
         ) : null}
       </View>
 
-      {t.carouselCards && t.carouselCards.length > 0 ? (
+      {order ? <OrderBlock order={order} mine={props.mine} /> : null}
+
+      {products.length > 0 ? (
+        <View style={{ borderTopWidth: 1, borderColor: hair }}>
+          <Each of={products} key={(product) => product.name}>
+            {(product, index) => (
+              <View
+                onPress={product().url ? () => props.onOpenLink?.(product().url ?? "") : undefined}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 9,
+                  paddingHorizontal: 11,
+                  paddingVertical: 8,
+                  borderTopWidth: index() === 0 ? 0 : 1,
+                  borderColor: hair,
+                  cursor: product().url ? "pointer" : "default",
+                }}
+                hoverStyle={product().url ? { backgroundColor: fill } : undefined}
+              >
+                {product().imageUrl ? (
+                  <Image
+                    src={product().imageUrl}
+                    style={{ width: 40, height: 40, borderRadius: 7, objectFit: "cover" }}
+                  />
+                ) : (
+                  <View style={{ width: 40, height: 40, borderRadius: 7, backgroundColor: fill }} />
+                )}
+                <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: "500", color: fg }}>{product().name}</Text>
+                  {product().description ? (
+                    <Text style={{ fontSize: 10.5, lineHeight: 13.5, color: sub }}>
+                      {product().description}
+                    </Text>
+                  ) : null}
+                </View>
+                <Text style={{ fontSize: 11.5, fontWeight: "600", color: fg }}>
+                  {money(product().price, product().currency)}
+                </Text>
+              </View>
+            )}
+          </Each>
+        </View>
+      ) : null}
+
+      {tpl.carouselCards && tpl.carouselCards.length > 0 ? (
         <Scroll horizontal scrollbar={false} contentStyle={{ paddingHorizontal: 9, paddingBottom: 9, gap: 7 }}>
           <View style={{ flexDirection: "row", gap: 7 }}>
-            <Each of={t.carouselCards} key={(card, index) => `${index}`}>
-              {(card) => <CarouselCard card={card()} mine={props.mine} />}
+            <Each of={tpl.carouselCards} key={(card, index) => `${index}`}>
+              {(card) => (
+                <CarouselCard
+                  card={card()}
+                  mine={props.mine}
+                  onReply={props.onReply}
+                  onOpenLink={props.onOpenLink}
+                  onOpenImage={props.onOpenImage}
+                  onFlow={props.onFlow}
+                />
+              )}
             </Each>
           </View>
         </Scroll>
       ) : null}
 
-      {t.buttons && t.buttons.length > 0 ? (
+      {tpl.buttons && tpl.buttons.length > 0 ? (
         <View style={{ borderTopWidth: 1, borderColor: hair }}>
-          <Each of={t.buttons} key={(button, index) => `${index}`}>
-            {(button) => {
-              const b = button();
-              const link = isLink(b);
-              return (
-                <View
-                  onPress={() => {
-                    if (!link) props.onReply?.(b.text);
-                  }}
-                  style={{
-                    height: 34,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    borderTopWidth: 1,
-                    borderColor: hair,
-                    cursor: link ? "default" : "pointer",
-                  }}
-                  hoverStyle={link ? undefined : { backgroundColor: fill }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12.5,
-                      fontWeight: "500",
-                      color: link ? (props.mine ? "#FFFFFF" : p.accent) : fg,
-                    }}
-                  >
-                    {link ? `${b.text} ↗` : b.text}
-                  </Text>
-                </View>
-              );
-            }}
+          <Each of={tpl.buttons} key={(button, index) => `${index}`}>
+            {(button) => (
+              <TemplateButtonRow
+                button={button()}
+                mine={props.mine}
+                onReply={props.onReply}
+                onOpenLink={props.onOpenLink}
+                onOpenImage={props.onOpenImage}
+                onFlow={props.onFlow}
+              />
+            )}
           </Each>
         </View>
       ) : null}
@@ -167,11 +245,146 @@ export function TemplateMessage(props: {
   );
 }
 
-function CarouselCard(props: { card: TemplateCard; mine: boolean }) {
+/** One stacked button; `copy` writes the code and says so for a moment. */
+function TemplateButtonRow(
+  props: { button: TemplateButton; mine: boolean } & TemplateActions,
+) {
+  const p = palette();
+  const b = props.button;
+  const kind = kindOf(b);
+  const isLink = kind === "link" || kind === "call" || kind === "flow";
+
+  const fg = props.mine ? p.onBubbleOut : p.text;
+  const fill = props.mine ? "rgba(255,255,255,0.12)" : p.chip;
+  const hair = props.mine ? "rgba(255,255,255,0.18)" : p.hair;
+  const accent = props.mine ? "#FFFFFF" : p.accent;
+
+  function press(): void {
+    if (kind === "link" || kind === "call") {
+      props.onOpenLink?.(hrefOf(b));
+      return;
+    }
+    if (kind === "flow") {
+      const url = b.url ?? props.button.url;
+      if (url) props.onOpenLink?.(url);
+      else props.onFlow?.(b.text);
+      return;
+    }
+    if (kind === "copy") {
+      const code = b.code ?? b.text;
+      void Promise.resolve(Clipboard.writeText(code)).catch(() => undefined);
+      copyNotice.set(code);
+      setTimeout(() => {
+        if (copyNotice() === code) copyNotice.set("");
+      }, 1600);
+      return;
+    }
+    props.onReply?.(b.text);
+  }
+
+  return (
+    <View
+      onPress={press}
+      style={{
+        height: 34,
+        alignItems: "center",
+        justifyContent: "center",
+        borderTopWidth: 1,
+        borderColor: hair,
+        cursor: "pointer",
+      }}
+      hoverStyle={{ backgroundColor: fill }}
+    >
+      <Text style={{ fontSize: 12.5, fontWeight: "500", color: isLink ? accent : fg }}>
+        {kind === "copy" && copyNotice() === (b.code ?? b.text)
+          ? `${t("template.copied")} ✓`
+          : kind === "link" || kind === "flow"
+            ? `${b.text} ↗`
+            : b.text}
+      </Text>
+    </View>
+  );
+}
+
+/** An order, an order's details or a payment request: the lines and the total. */
+function OrderBlock(props: { order: NonNullable<TemplateData["order"]>; mine: boolean }) {
+  const p = palette();
+  const o = props.order;
+  const fg = props.mine ? p.onBubbleOut : p.text;
+  const sub = props.mine ? "rgba(255,255,255,0.66)" : p.sub;
+  const hair = props.mine ? "rgba(255,255,255,0.18)" : p.hair;
+  const items = o.items ?? [];
+
+  return (
+    <View style={{ borderTopWidth: 1, borderColor: hair, paddingHorizontal: 11, paddingVertical: 9, gap: 5 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <Text style={{ fontSize: 11, fontWeight: "600", color: fg }}>{t("template.order")}</Text>
+        {o.orderNumber ? (
+          <Text style={{ fontSize: 10.5, color: sub }}>{`#${o.orderNumber}`}</Text>
+        ) : null}
+        {o.status ? (
+          <View
+            style={{
+              marginLeft: "auto",
+              paddingHorizontal: 6,
+              paddingVertical: 1.5,
+              borderRadius: 6,
+              backgroundColor: props.mine ? "rgba(255,255,255,0.16)" : p.accentSoft,
+            }}
+          >
+            <Text style={{ fontSize: 9, color: props.mine ? fg : p.accent }}>{o.status}</Text>
+          </View>
+        ) : null}
+      </View>
+
+      <Each of={items} key="index">
+        {(line) => (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+            <Text style={{ flex: 1, fontSize: 11.5, color: fg }}>
+              {line().quantity && line().quantity! > 1
+                ? `${line().name} ×${line().quantity}`
+                : line().name}
+            </Text>
+            <Text style={{ fontSize: 11.5, color: sub }}>{money(line().price, o.currency)}</Text>
+          </View>
+        )}
+      </Each>
+
+      <Each
+        of={[
+          [t("template.subtotal"), o.subtotal],
+          [t("template.shipping"), o.shipping],
+          [t("template.tax"), o.tax],
+        ].filter(([, value]) => Boolean(value))}
+        key="index"
+      >
+        {(pair) => (
+          <View style={{ flexDirection: "row", gap: 7 }}>
+            <Text style={{ flex: 1, fontSize: 10.5, color: sub }}>{pair()[0]}</Text>
+            <Text style={{ fontSize: 10.5, color: sub }}>{money(pair()[1], o.currency)}</Text>
+          </View>
+        )}
+      </Each>
+
+      {o.total ? (
+        <View style={{ flexDirection: "row", gap: 7, marginTop: 1 }}>
+          <Text style={{ flex: 1, fontSize: 12, fontWeight: "600", color: fg }}>{t("template.total")}</Text>
+          <Text style={{ fontSize: 12, fontWeight: "600", color: fg }}>{money(o.total, o.currency)}</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function CarouselCard(
+  props: { card: TemplateCard; mine: boolean } & TemplateActions,
+) {
   const p = palette();
   const c = props.card;
   const fg = props.mine ? p.onBubbleOut : p.text;
   const sub = props.mine ? "rgba(255,255,255,0.66)" : p.sub;
+  const hair = props.mine ? "rgba(255,255,255,0.18)" : p.hair;
+  const fill = props.mine ? "rgba(255,255,255,0.12)" : p.chip;
 
   return (
     <View
@@ -183,19 +396,68 @@ function CarouselCard(props: { card: TemplateCard; mine: boolean }) {
       }}
     >
       {c.imageUrl ? (
-        <Image src={c.imageUrl} style={{ width: 132, height: 64, objectFit: "cover" }} />
+        <View
+          onPress={() => props.onOpenImage?.(c.imageUrl ?? "")}
+          style={{ cursor: "pointer" }}
+          hoverStyle={{ opacity: 0.94 }}
+        >
+          <Image src={c.imageUrl} style={{ width: 132, height: 64, objectFit: "cover" }} />
+        </View>
       ) : (
         <View style={{ height: 64, backgroundColor: props.mine ? "rgba(255,255,255,0.10)" : p.hair }} />
       )}
 
       <View style={{ paddingHorizontal: 8, paddingTop: 6, paddingBottom: 8, gap: 2 }}>
-        {c.title ? (
-          <Text style={{ fontSize: 12, fontWeight: "600", color: fg }}>{c.title}</Text>
-        ) : null}
+        {c.title ? <Text style={{ fontSize: 12, fontWeight: "600", color: fg }}>{c.title}</Text> : null}
         {c.subtitle ? (
           <Text style={{ fontSize: 10.5, lineHeight: 14, color: sub }}>{c.subtitle}</Text>
         ) : null}
+
+      {c.products && c.products.length > 0 ? (
+        <View style={{ marginTop: 3, gap: 2 }}>
+          <Each of={c.products.slice(0, 3)} key="index">
+            {(product) => (
+              <View style={{ flexDirection: "row", gap: 5 }}>
+                <Text style={{ flex: 1, fontSize: 10, color: fg }}>{product().name}</Text>
+                <Text style={{ fontSize: 10, color: sub }}>{money(product().price, product().currency)}</Text>
+              </View>
+            )}
+          </Each>
+        </View>
+      ) : null}
       </View>
+
+      {c.buttons && c.buttons.length > 0 ? (
+        <View style={{ borderTopWidth: 1, borderColor: hair }}>
+          <Each of={c.buttons.slice(0, 2)} key="index">
+            {(button, index) => {
+              const kind = kindOf(button());
+              return (
+                <View
+                  onPress={() => {
+                    if (kind === "link" || kind === "call") props.onOpenLink?.(hrefOf(button()));
+                    else if (kind === "flow") props.onFlow?.(button().text);
+                    else props.onReply?.(button().text);
+                  }}
+                  style={{
+                    height: 26,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderTopWidth: index() === 0 ? 0 : 1,
+                    borderColor: hair,
+                    cursor: "pointer",
+                  }}
+                  hoverStyle={{ backgroundColor: fill }}
+                >
+                  <Text style={{ fontSize: 10.5, fontWeight: "500", color: kind === "link" ? p.accent : fg }}>
+                    {kind === "link" ? `${button().text} ↗` : button().text}
+                  </Text>
+                </View>
+              );
+            }}
+          </Each>
+        </View>
+      ) : null}
     </View>
   );
 }

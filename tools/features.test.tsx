@@ -150,3 +150,68 @@ test("the mic button records nothing without the microphone grant", async () => 
   expect(app.texts()).not.toContain("Rec 0:00");
   expect(app.texts()).toContain("Cannot record: this build has no microphone access");
 });
+
+test("an order template shows its lines, its total and its actions", async () => {
+  const app = await open("../App.tsx", { width: 392, height: 560 });
+
+  await app.press("Rodrigo Salas");
+  await app.wait(250);
+
+  // The header, the lines with their quantities, the total.
+  expect(app.texts()).toContain("Pedido #1042");
+  expect(app.texts()).toContain("Plan anual · Pro");
+  expect(app.texts()).toContain("Asiento adicional ×2");
+  expect(app.texts()).toContain("9,680.20");
+  expect(app.texts()).toContain("AWAITING_PAYMENT");
+
+  // A COPY_CODE button writes the code and says so for a moment.
+  await app.press("Copiar referencia");
+  await app.wait(150);
+  expect(app.texts()).toContain("Copied ✓");
+});
+
+test("a catalog template lists its products with prices", async () => {
+  const app = await open("../App.tsx", { width: 392, height: 560 });
+
+  await app.press("Meera Nair");
+  await app.wait(250);
+
+  expect(app.texts()).toContain("Linen overshirt");
+  expect(app.texts()).toContain("₹4,200");
+  expect(app.texts()).toContain("Catalog · 3 items");
+});
+
+test("a photo opens in the lightbox and closes again", async () => {
+  const app = await open("../App.tsx", { width: 392, height: 560 });
+
+  await app.press("Resolved");
+  await app.wait(150);
+  await app.press("Diego Fuentes");
+  await app.wait(250);
+
+  expect(app.viewStyle("id:image-bubble")).not.toBeNull();
+  await app.press("id:image-bubble");
+  await app.wait(150);
+  expect(app.viewStyle("id:lightbox")).not.toBeNull();
+
+  await app.press("id:lightbox");
+  await app.wait(150);
+  expect(app.viewStyle("id:lightbox")).toBeNull();
+});
+
+test("a voice note says so when nothing can play it", async () => {
+  const app = await open("../App.tsx", { width: 392, height: 560 });
+
+  await app.press("Josh Kim");
+  await app.wait(250);
+
+  // The voice card is pressable and offers the length.
+  await app.press("0:09");
+  await app.wait(200);
+
+  // A headless host has no audio device: the panel reports it instead of
+  // pretending to play. On a real host this line stays away and the bars move.
+  const texts = app.texts();
+  const played = texts.includes("❚❚");
+  expect(played || texts.includes("Could not play this voice note")).toBe(true);
+});

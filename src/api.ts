@@ -69,7 +69,15 @@ export interface MessageRow {
   timestamp?: string;
   statusString?: string;
   eventType?: string;
-  media?: { fileName?: string; mimeType?: string; id?: string } | null;
+  media?: {
+    fileName?: string;
+    mimeType?: string;
+    id?: string;
+    size?: number;
+    caption?: string;
+    /** Seconds, on a voice note the server measured it. */
+    duration?: number;
+  } | null;
   localMessageId?: string;
   status?: number | string;
   failedDetail?: string;
@@ -392,4 +400,32 @@ export function resendMessage(messageId: string) {
     "POST",
     `/api/v1/conversations/whatsapp/resendFailedMessage?messageId=${encodeURIComponent(messageId)}`,
   );
+}
+
+/** GET /api/file/download?fileName= — the bytes of an attachment, base64. */
+export async function downloadMedia(fileName: string): Promise<string> {
+  if (!session) throw new Error("no_session");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+
+  try {
+    const res = await fetch(
+      `${endpoint("/api/file/download")}?fileName=${encodeURIComponent(fileName)}`,
+      {
+        method: "GET",
+        headers: { Authorization: `Bearer ${session.token}` },
+        signal: controller.signal,
+      },
+    );
+    if (res.status === 401) throw new UnauthorizedError("unauthorized");
+    if (!res.ok) throw new HttpError(res.status);
+    return Buffer.from(await res.arrayBuffer()).toString("base64");
+  } catch (error) {
+    if (error instanceof Error && (error.name === "AbortError" || /abort/i.test(error.message))) {
+      throw new TimeoutError(`${t("err.timeout")} (${Math.round(REQUEST_TIMEOUT / 1000)}s)`);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }
