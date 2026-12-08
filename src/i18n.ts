@@ -68,7 +68,9 @@ export const en = {
   "chat.pickFailed": "Could not pick the file",
   "chat.unreadable": "Cannot read that file",
   "chat.tooBig": "is over 8 MB",
-  "chat.micUnavailable": "Cannot record: the packaged app needs microphone access",
+  "chat.micUnavailable": "Cannot record: this build has no microphone access",
+  "chat.micAsk": "Allow the microphone in the dialog, then recording starts",
+  "chat.micDenied": "Microphone is off — turn WatiBox on in System Settings › Privacy & Security › Microphone",
   "chat.recordFailed": "Recording failed (needs microphone access)",
   "chat.retry": "Retry",
 

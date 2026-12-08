@@ -21,7 +21,7 @@ import { FileCard } from "./FileCard";
 import { VoiceCard } from "./VoiceCard";
 import { InboxActions } from "./InboxActions";
 import { ContactSheet } from "./ContactSheet";
-import { startRecording, stopRecording } from "../voice";
+import { micStatus, requestMic, startRecording, stopRecording } from "../voice";
 import { readDropped } from "../files";
 import { Menu } from "nsh/desktop";
 import { ReplyPicker } from "./ReplyPicker";
@@ -50,6 +50,15 @@ const attachError = signal("");
 const recording = signal(false);
 const elapsed = signal(0);
 let recordingTimer: number | undefined;
+/** Watches the grant while the system prompt is up. */
+let micTimer: number | undefined;
+
+function stopMicWatch(): void {
+  if (micTimer !== undefined) {
+    clearInterval(micTimer);
+    micTimer = undefined;
+  }
+}
 
 /** Messages from one side within this window render as one run. */
 const GROUP_MS = 5 * 60_000;
@@ -139,13 +148,57 @@ export function Chat(props: { onBack: () => void }) {
       return;
     }
 
+    // The grant decides what the mic button can do: only `authorized` records.
+    switch (micStatus()) {
+      case "authorized":
+        beginRecording();
+        return;
+      case "undetermined":
+        // First press: ask, then start by itself once the prompt is allowed.
+        if (!requestMic()) {
+          attachError.set(t("chat.micUnavailable"));
+          return;
+        }
+        attachError.set(t("chat.micAsk"));
+        watchMic();
+        return;
+      case "unsupported":
+        attachError.set(t("chat.micUnavailable"));
+        return;
+      default:
+        attachError.set(t("chat.micDenied"));
+        return;
+    }
+  }
+
+  function beginRecording(): void {
     if (!startRecording()) {
-      attachError.set(t("chat.micUnavailable"));
+      attachError.set(t("chat.recordFailed"));
       return;
     }
+    attachError.set("");
     elapsed.set(0);
     recording.set(true);
     recordingTimer = setInterval(() => elapsed.update((n) => n + 1), 1000);
+  }
+
+  /** Polls the grant after the prompt: recording starts as soon as it is allowed. */
+  function watchMic(): void {
+    stopMicWatch();
+    let waited = 0;
+    micTimer = setInterval(() => {
+      waited += 400;
+      const status = micStatus();
+      if (status === "authorized") {
+        stopMicWatch();
+        beginRecording();
+        return;
+      }
+      if (status !== "undetermined" || waited >= 30_000) {
+        stopMicWatch();
+        attachError.set(t("chat.micDenied"));
+      }
+    }, 400);
   }
 
   /** Right-click on a bubble: quote it, react to it, resend it. */

@@ -1,16 +1,127 @@
 //! Voice notes: record with `AVAudioRecorder` (the objs are unbound here, so
 //! it goes through `msg_send!`) and hand the bytes back as base64.
 //!
-//! A packaged app needs `NSMicrophoneUsageDescription`; in a bare development
-//! host the system refuses the microphone, so `start()` returns false and the
-//! panel says so instead of failing silently.
+//! `AVFoundation`/`AVFAudio` are loaded by hand: the packaged runner links
+//! neither, and a class the process never loaded cannot be looked up — the old
+//! `AnyClass::get("AVAudioRecorder")` only succeeded while WebKit happened to
+//! pull AVFAudio in.
+//!
+//! Recording itself needs the privacy grant. The bundle's
+//! `NSMicrophoneUsageDescription` (`nsh.json` `macos.infoPlist`) is what makes
+//! macOS willing to ask; `status()`/`request()` drive that prompt, so the panel
+//! can say "allow it" instead of "cannot record". A bare development host has
+//! no such key: there the prompt never appears and `start()` stays false.
 
 use std::cell::RefCell;
+use std::ffi::c_void;
+use std::sync::Once;
 
+use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject, ProtocolObject};
+use objc2::runtime::{AnyClass, AnyObject, Bool, ProtocolObject};
 use objc2::{msg_send, MainThreadMarker};
 use objc2_foundation::{NSMutableDictionary, NSNumber, NSString, NSURL, NSTemporaryDirectory};
+
+/// `AVMediaTypeAudio`.
+const MEDIA_TYPE_AUDIO: &str = "soun";
+
+/// `AVAuthorizationStatus`, as the ObjC method returns it.
+const NOT_DETERMINED: i64 = 0;
+const RESTRICTED: i64 = 1;
+const DENIED: i64 = 2;
+const AUTHORIZED: i64 = 3;
+
+const RTLD_LAZY: i32 = 0x1;
+const RTLD_GLOBAL: i32 = 0x8;
+
+unsafe extern "C" {
+    fn dlopen(filename: *const std::os::raw::c_char, flag: i32) -> *mut c_void;
+}
+
+/// Loads the two frameworks `AVAudioRecorder` and `AVCaptureDevice` live in.
+fn ensure_frameworks() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| unsafe {
+        for path in [
+            c"/System/Library/Frameworks/AVFoundation.framework/AVFoundation",
+            c"/System/Library/Frameworks/AVFAudio.framework/AVFAudio",
+        ] {
+            dlopen(path.as_ptr(), RTLD_LAZY | RTLD_GLOBAL);
+        }
+    });
+}
+
+/// Whether this bundle declares a microphone usage description at all. Without
+/// it macOS refuses the request — and asking anyway is what kills a bare
+/// development host instead of answering it.
+fn declares_usage() -> bool {
+    unsafe {
+        let Some(bundle_class) = AnyClass::get(c"NSBundle") else {
+            return false;
+        };
+        let bundle: *mut AnyObject = msg_send![bundle_class, mainBundle];
+        if bundle.is_null() {
+            return false;
+        }
+        let info: *mut AnyObject = msg_send![bundle, infoDictionary];
+        if info.is_null() {
+            return false;
+        }
+        let key = NSString::from_str("NSMicrophoneUsageDescription");
+        let value: *mut AnyObject = msg_send![info, objectForKey: &*key];
+        !value.is_null()
+    }
+}
+
+/// `authorized` | `undetermined` | `denied` | `restricted` | `unsupported`.
+pub fn status() -> String {
+    ensure_frameworks();
+
+    if !declares_usage() {
+        return "unsupported".to_owned();
+    }
+
+    let raw: i64 = unsafe {
+        let Some(class) = AnyClass::get(c"AVCaptureDevice") else {
+            return "unsupported".to_owned();
+        };
+        let media = NSString::from_str(MEDIA_TYPE_AUDIO);
+        msg_send![class, authorizationStatusForMediaType: &*media]
+    };
+
+    match raw {
+        AUTHORIZED => "authorized",
+        NOT_DETERMINED => "undetermined",
+        DENIED => "denied",
+        RESTRICTED => "restricted",
+        _ => "unsupported",
+    }
+    .to_owned()
+}
+
+/// Raises the system prompt; the answer arrives in [`status`], not here.
+pub fn request() -> bool {
+    ensure_frameworks();
+
+    if !declares_usage() {
+        return false;
+    }
+
+    unsafe {
+        let Some(class) = AnyClass::get(c"AVCaptureDevice") else {
+            return false;
+        };
+        let media = NSString::from_str(MEDIA_TYPE_AUDIO);
+        let handler = RcBlock::new(|_granted: Bool| {});
+        let _: () = msg_send![
+            class,
+            requestAccessForMediaType: &*media,
+            completionHandler: &*handler
+        ];
+    }
+
+    true
+}
 
 use crate::util::base64;
 
@@ -27,8 +138,16 @@ const AUDIO_QUALITY_HIGH: i32 = 96;
 const FORMAT_MPEG4_AAC: i32 = 1_633_772_320;
 
 pub fn start() -> bool {
+    ensure_frameworks();
+
     if MainThreadMarker::new().is_none() {
         return false;
+    }
+    // Never hand TCC a request it can only refuse: `undetermined` needs
+    // `request()` first, and `denied` needs System Settings.
+    match status().as_str() {
+        "authorized" | "unsupported" => {}
+        _ => return false,
     }
     discard();
 

@@ -982,3 +982,77 @@ POST https://live-mt-server.wati.io/308155/api/v3/conversations/list  → 200，
 ### 实测确认
 
 live 行数据里 `channelType: 0` / `actualChannelType: 0`（WhatsApp），和 dev 环境结构一致，所以频道徽标、ticket、`lastMessageDate` 这些映射不用改。
+
+## 46. 语音录不了：打包版的 Info.plist 里没有麦克风用途说明（2026-12-08）
+
+现象：点麦克风，输入框报 `Cannot record: the packaged app needs microphone access`，系统连权限弹窗都不弹。
+
+装上的是 `/Applications/WatiBox.app`，查它的 plist：
+
+```sh
+plutil -p /Applications/WatiBox.app/Contents/Info.plist | grep -i mic   # 空
+```
+
+TCC 的规矩是**没有 `NSMicrophoneUsageDescription` 就不给问**：`AVAudioRecorder` 的 `record` 直接返回 false，用户在「系统设置 › 隐私与安全性 › 麦克风」里也看不到这个 app。`nsh.json` 之前只写了 `activationPolicy`，所以 `nsh package` 生成的 plist 里只有 14 个基本键。
+
+### 改了三处
+
+1. **用途说明写进 `nsh.json`**，跟着 app 一起打包：
+
+   ```json
+   "macos": {
+     "activationPolicy": "accessory",
+     "infoPlist": { "NSMicrophoneUsageDescription": "WatiBox records voice notes to send in your Wati conversations." },
+     "infoPlistStrings": { "zh-Hans": { "NSMicrophoneUsageDescription": "WatiBox 需要录音，以便在 Wati 会话里发送语音消息。" }, … }
+   }
+   ```
+
+   八种语言各一条（`infoPlistStrings`），弹窗文案跟着系统语言走。
+
+2. **`Voice` 多了 `status()` / `request()`**。之前只有一个 `start(): boolean`，被拒了也不知道是「没问过」「拒了」还是「这个构建根本没有权限」。现在：
+
+   - `status()` → `authorized | undetermined | denied | restricted | unsupported`
+   - `request()` → 拉起系统弹窗（`AVCaptureDevice.requestAccessForMediaType:` + `block2` 的 completion handler，答案写回 `status()`）
+   - `start()` → 只认 `authorized`，不再对着没权限的状态硬 record
+
+   `unsupported` 是「这个构建没有 `NSMicrophoneUsageDescription`」——`declares_usage()` 读 `NSBundle.mainBundle().infoDictionary` 判断，**dev host 就落在这里**，所以裸 `nsh run` 里点麦克风只会说「这个构建没有麦克风权限」，不会因为无用途说明去调 TCC 把 dev host 打死。
+
+3. **面板的三种提示**（八种语言都补了）：
+
+   | 状态 | 提示 |
+   | --- | --- |
+   | `undetermined` | 拉起弹窗 →「在系统弹窗里允许麦克风，录音会自动开始」 |
+   | `denied` / `restricted` | 「麦克风未开启：去「系统设置 › 隐私与安全性 › 麦克风」打开 WatiBox」 |
+   | `unsupported` | 「无法录音：这个构建没有麦克风权限」 |
+
+   轮询：点下去之后 `watchMic()` 每 400ms 读一次 `status()`，用户点「允许」的**下一秒就开始录音**，不用再点第二下；30 秒没结果或者转成 `denied` 就停并换提示。
+
+### 顺带修掉的坑
+
+`AVFAudio` / `AVFoundation` 之前是**靠 WebKit 顺手加载**的——`AnyClass::get("AVAudioRecorder")` 只有在 WebKit 把 AVFAudio 拉进进程时才找得到。现在 `voice.rs` 自己 `dlopen` 这两个 framework（`Once`，只做一次），跟别的模块是否用到 WebKit 无关。
+
+### 本机 `nsh package` 目前构建不出包（与本次改动无关）
+
+想在本地打一个装了新 plist 的包做验收，`nsh package --target macos` 在「build the release runner」这一步失败：
+
+```
+error: could not compile `quickjs-jit` (lib)   # can't find crate for `rquickjs_macro`
+```
+
+真正的原因不是缺 crate，而是 **produced 的 proc-macro dylib 本身坏了**：
+
+```sh
+python3 -c "import ctypes; ctypes.CDLL('target/runner/deps/librustversion-*.dylib')"
+# dlopen(...): mis-aligned LINKEDIT string pool, fileOffset=0x0007FB14
+```
+
+即 nsh 给 runner 用的链接器在这台机器上产出的 dylib dyld 认不了，于是所有依赖 proc-macro 的 build script 连锁报 `can't find crate for …`。
+
+已确认是环境问题，不是本仓库的改动：
+
+- `git stash` 到 HEAD 再打包，**同样的错**；
+- 清空 `target/runner` 重来，**同样的错**；
+- 同一个 toolchain 直接 `cargo build --release`（带 `strip=debuginfo` + `lto=fat`）编一个用 `rustversion` 的小 crate，dylib 能正常 `dlopen` —— 所以不是 Rust 也不是 strip/LTO，是 nsh runner 那一步的链接；
+- `rustup component add rust-src --toolchain stable` 之前是坏的（残留 `lib/rustlib/src/rust/library/.cargo/config.toml` 和 `manifest-rust-src`），已清掉并装好——这解决的是 nsh 想 build-std 时的组件冲突，但 dylib 损坏仍在。
+
+结论：本地验收走 CI（`.github/workflows/package.yml`，PR 或 tag 上跑），或者把这条链接器的毛病单独修。装到 `/Applications` 的那个包是 10:41 构建的（改前），所以 plist 里还没有用途说明——**重打包装上之后麦克风才会真的弹框**。

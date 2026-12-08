@@ -72,7 +72,17 @@ pub struct Voice;
 
 #[module]
 impl Voice {
-    /// Starts recording; false where the microphone is unavailable or refused.
+    /// `authorized` | `undetermined` | `denied` | `restricted` | `unsupported`.
+    pub fn status() -> String {
+        platform_voice::status()
+    }
+
+    /// Asks the system for the microphone; the answer shows in `status`.
+    pub fn request() -> bool {
+        platform_voice::request()
+    }
+
+    /// Starts recording; false unless the microphone is allowed.
     pub fn start() -> bool {
         platform_voice::start()
     }

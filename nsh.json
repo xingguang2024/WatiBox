@@ -5,7 +5,19 @@
   "build": 1,
   "icon": "assets/app-icon.png",
   "macos": {
-    "activationPolicy": "accessory"
+    "activationPolicy": "accessory",
+    "infoPlist": {
+      "NSMicrophoneUsageDescription": "WatiBox records voice notes to send in your Wati conversations."
+    },
+    "infoPlistStrings": {
+      "es": { "NSMicrophoneUsageDescription": "WatiBox graba notas de voz para enviarlas en tus conversaciones de Wati." },
+      "pt": { "NSMicrophoneUsageDescription": "O WatiBox grava notas de voz para enviar nas suas conversas do Wati." },
+      "zh-Hans": { "NSMicrophoneUsageDescription": "WatiBox 需要录音，以便在 Wati 会话里发送语音消息。" },
+      "zh-Hant": { "NSMicrophoneUsageDescription": "WatiBox 需要錄音，以便在 Wati 會話裡傳送語音訊息。" },
+      "de": { "NSMicrophoneUsageDescription": "WatiBox nimmt Sprachnachrichten auf, um sie in deinen Wati-Unterhaltungen zu senden." },
+      "id": { "NSMicrophoneUsageDescription": "WatiBox merekam pesan suara untuk dikirim di percakapan Wati Anda." },
+      "ar": { "NSMicrophoneUsageDescription": "يسجّل WatiBox رسائل صوتية لإرسالها في محادثات Wati." }
+    }
   },
   "dependencies": {
     "watibox-native": {

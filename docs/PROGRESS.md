@@ -42,7 +42,7 @@
 | 往上翻历史 | ⏳ | `lastId` = 当前最早一条 |
 | 发文本 | 🌐 | `sendMessage`，带 `localMessageId` 幂等键 |
 | 发文件 | ⏳ | base64 内联，8MB 上限；拖拽进对话区可用 |
-| 发语音 | ⛔→⏳ | `AVAudioRecorder` nshm 已通；**dev host 没有麦克风用途说明，必须打包后测** |
+| 发语音 | ⏳ | `AVAudioRecorder` nshm 已通；`NSMicrophoneUsageDescription` 写进 `nsh.json`，未询问时自动弹权限并接着录；**dev host 仍无用途说明，只能打包后测** |
 | 发模板 | ⏳ | `createNewMessageByIdentifier`，header/body/footer/按钮/轮播都渲染 |
 | 引用 / 回应 / 重发 | ⏳ | 右键原生菜单；回应的 `from` 暂传 `null`，可能被拒 |
 | 快捷回复 | 🌐 | `{items:[{id,name,text,media}]}`，与解析一致 |
@@ -68,7 +68,7 @@
 
 | 项目 | 数值 |
 | --- | --- |
-| 自动化测试 | **50 passed, 0 failed**（`nsh test`） |
+| 自动化测试 | **54 passed, 0 failed**（`nsh test`） |
 | CI 打包 | ✅ GitHub Actions（macOS arm64）：check → test → package → 上传 zip；打 `v*` 标签自动发 Release |
 | 类型检查 | 无警告（`nsh check`） |
 | Rust clippy | `src/` 下 0 警告 |
@@ -121,7 +121,7 @@
 | 发送类接口未验证 | 会真的发到客户手机 | 需要一个测试专用会话再跑 |
 | 回应的 `from` 传 `null` | 可能被服务端拒绝 | 拿到 `currentUser` 结构后补 |
 | 语音发出去是 m4a 文件 | 对方看到文件而不是语音条 | 转 ogg/opus，需要编码器 |
-| 麦克风权限 | dev host 无 `NSMicrophoneUsageDescription` | 打包后再测 |
+| 麦克风权限 | dev host 无 `NSMicrophoneUsageDescription`（打包后的 app 才有，`nsh.json` 里配） | 只在打包版测；`tccutil reset Microphone com.watibox.app` 可清掉旧拒绝 |
 | 菜单栏图标多了会折叠成 `«` | 96pt 的 strip 被系统挤掉 | 减到 3 个头像或清掉别的图标 |
 | 测试引擎无法往多行 `Input` 输入 | 「快捷回复填进草稿」缺自动化 | 只能等引擎支持或换单行输入 |
 | Keychain 未接 | token 存在会话文件里 | 用户已明确说「不用」 |

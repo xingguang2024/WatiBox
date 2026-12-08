@@ -135,3 +135,18 @@ test("switching the theme repaints the card", async () => {
   expect(after).not.toBe(before);
   expect(after).toBe("#191918ff");
 });
+
+test("the mic button records nothing without the microphone grant", async () => {
+  const app = await open("../App.tsx", { width: 392, height: 560, platform: "web" });
+
+  await app.press("Josh Kim");
+  await app.wait(200);
+  await app.press("Voice");
+  await app.wait(300);
+
+  // The headless host carries no `NSMicrophoneUsageDescription`, so the nshm
+  // reports `unsupported`: no recorder, and the panel says which build lacks it
+  // rather than asking TCC for a grant this bundle cannot be given.
+  expect(app.texts()).not.toContain("Rec 0:00");
+  expect(app.texts()).toContain("Cannot record: this build has no microphone access");
+});

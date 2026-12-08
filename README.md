@@ -11,7 +11,7 @@ mechanisms were carried over and which were deliberately left out.
 ```sh
 nsh run        # the panel; the session lives in the app's Storage, pasted in the connect sheet
 nsh check      # type check
-nsh test       # 49 tests, headless
+nsh test       # 55 tests, headless
 nsh package --target macos
 ```
 
@@ -22,7 +22,8 @@ nsh package --target macos
   "open inbox / quit".
 - **Panel**: 392×560, drag anywhere on the header, fades in from the tray and out on blur.
 - **List**: 6 filter segments with counts, a search field, stacked avatar rail, load-more, all with hover/press motion.
-- **Chat**: text, files (picker or drag a file onto the thread), voice notes, WhatsApp templates rendered with
+- **Chat**: text, files (picker or drag a file onto the thread), voice notes (the bundle declares
+  `NSMicrophoneUsageDescription`, and the first press raises the grant prompt), WhatsApp templates rendered with
   header/body/footer/buttons/carousel, quotes, reactions, resend, saved replies, tags, ticket actions
   (assign / pending / resolved), contact sheet.
 - **Data**: REST against `/{tenantId}/api/...`, plus a hand-written SignalR client for `/chat` — with the 20s list
