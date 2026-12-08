@@ -9,7 +9,7 @@ import { clearSearch, listToken, loadCounts, loadMoreList, runSearch, searchHits
 import { Input } from "nsh/base";
 import { MOTION, MOTION as M } from "./src/motion";
 import { signalrConnected } from "./src/signalr";
-import { connect as connectLive, openThread, refreshList } from "./src/live";
+import { connect as connectLive, loadFirstPage, openThread, refreshList } from "./src/live";
 import { loadSession } from "./src/session";
 import { ChannelList } from "./src/ui/ChannelList";
 import { ChannelRail } from "./src/ui/ChannelRail";
@@ -26,6 +26,8 @@ import {
   filter,
   filterCounts,
   visibleChannels,
+  listError,
+  listLoading,
   live,
   openChannel,
   selectedId,
@@ -290,6 +292,31 @@ function ListPane() {
           </View>
         ) : null}
       </View>
+
+      {live() && channels().length === 0 && (listLoading() || listError()) ? (
+        <View style={{ paddingHorizontal: 18, paddingVertical: 16, gap: 8 }}>
+          <Text style={{ fontSize: 12, lineHeight: 17, color: p.sub }}>
+            {listLoading() ? t("list.loading") : listError()}
+          </Text>
+          {listLoading() ? null : (
+            <View
+              testID="list-retry"
+              onPress={() => void loadFirstPage()}
+              style={{
+                alignSelf: "flex-start",
+                paddingHorizontal: 10,
+                paddingVertical: 4,
+                borderRadius: 8,
+                backgroundColor: p.accentSoft,
+                cursor: "pointer",
+              }}
+              hoverStyle={{ opacity: 0.8 }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: "600", color: p.accent }}>{t("list.retry")}</Text>
+            </View>
+          )}
+        </View>
+      ) : null}
 
       {searchHits()?.length === 0 ? (
         <View style={{ padding: 18, gap: 4 }}>

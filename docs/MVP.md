@@ -1119,3 +1119,33 @@ python3 -c "import ctypes; ctypes.CDLL('target/runner/deps/librustversion-*.dyli
 - 语音条：无声卡的环境里必须提示「无法播放」，不能假装在播
 
 截图新增 4 张：`template-order.png`、`template-catalog.png`、`template-offer.png`、`lightbox.png`（外加 `chat-photo.png`）。
+
+## 46. 连接不再等那个慢列表（2026-12-08）
+
+用户换了 live token 还是连不上。实测同一个 token：
+
+```
+POST /308155/api/v1/accounts/auth/profile   → 200，0.3s      ← token 有效
+POST /308155/api/v3/conversations/list      → 18.5s / 16.1s  ← 大多数时候要十几秒
+                                             → 60s+ 无响应   ← 偶尔直接挂住
+```
+
+`connect()` 原来**第一件事就是拉列表**，列表一旦超过 45 秒，整个连接就失败——但 token 明明是好的。把慢接口放在连接的必经路径上，是设计问题。
+
+### 改法
+
+```ts
+// 用 profile 证明会话（0.3 秒），列表放到后台
+await withAuth(() => api.getProfile());
+liveMode.set(true);
+subscribe();
+startSignalR(...);
+void loadFirstPage();   // 不阻塞连接
+```
+
+- `loadFirstPage()` 失败会**重试一次**（超时才重试，401/403 不重试）
+- 列表区有加载态：`Loading conversations… the live API can take a minute`
+- 真的失败时显示原因 + **Retry** 按钮（`id:list-retry`）
+- 轮询会避让首屏：`refreshList()` 在 `listLoading()` 时直接返回，避免首屏 + 轮询同时打两个慢查询
+
+`connect()` 现在返回 `number | null`（`null` = 连上了、列表还在路上），设置面板据此判断是否已完成。

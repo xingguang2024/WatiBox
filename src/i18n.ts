@@ -43,6 +43,8 @@ export const en = {
 
   // list
   "list.empty": "No messages yet",
+  "list.loading": "Loading conversations… the live API can take a minute",
+  "list.retry": "Retry",
   "list.you": "You: ",
 
   // composer

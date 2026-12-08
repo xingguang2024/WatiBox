@@ -8,7 +8,7 @@
 import { t } from "./i18n";
 import { signal } from "nsh";
 import * as api from "./api";
-import { UnauthorizedError } from "./api";
+import { TimeoutError, UnauthorizedError } from "./api";
 import {
   appendChannels,
   appendLocal,
@@ -16,6 +16,8 @@ import {
   backToList,
   channels,
   draft,
+  listError,
+  listLoading,
   live as liveMode,
   markFailed,
   mergeChannels,
@@ -338,25 +340,55 @@ function resetSessionState(): void {
   tags.set([]);
 }
 
-export async function connect(session: Session): Promise<number> {
+export async function connect(session: Session): Promise<number | null> {
   resetSessionState();
   api.setSession(session);
-  const res = await withAuth(() => api.listConversations(60));
-  const rows = res.conversations ?? res.result ?? [];
-  replaceChannels(rows.map(toChannel));
+
+  // `conversations/list` swings between 2s and over a minute on the live
+  // deployment, so the session is proved with `auth/profile` (0.3s) and the
+  // list arrives behind it; the panel shows that it is loading.
+  await withAuth(() => api.getProfile());
+
   selectedId.set(null);
   backToList();
   liveMode.set(true);
   subscribe();
   startSignalR({ host: session.host, tenantId: session.tenantId, token: session.token });
-  return rows.length;
+
+  void loadFirstPage();
+  return null;
+}
+
+/** The first page, retried once: a timeout here is the API being slow, not down. */
+export async function loadFirstPage(): Promise<void> {
+  listLoading.set(true);
+  listError.set("");
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await withAuth(() => api.listConversations(60, undefined, filter()));
+      const rows = res.conversations ?? res.result ?? [];
+      replaceChannels(rows.map(toChannel));
+      listToken.set(res.continuationToken ?? null);
+      listLoading.set(false);
+      return;
+    } catch (error) {
+      const timeout = error instanceof TimeoutError;
+      if (!timeout || attempt === 1) {
+        listError.set(error instanceof Error ? error.message : String(error));
+        listLoading.set(false);
+        return;
+      }
+    }
+  }
 }
 
 /** Guards the poll: a 45s read plus a 20s poll timer would otherwise stack. */
 let refreshing = false;
 
 export async function refreshList(): Promise<void> {
-  if (!liveMode() || refreshing) return;
+  // The first page has its own retry; a poll while it runs would double the load.
+  if (!liveMode() || refreshing || listLoading()) return;
   refreshing = true;
   try {
     const res = await withAuth(() => api.listConversations(60, undefined, filter()));
@@ -364,6 +396,7 @@ export async function refreshList(): Promise<void> {
     if (rows.length === 0 && channels().length > 0) return; // a gated filter returns empty, not "no chats"
     listToken.set(res.continuationToken ?? null);
     mergeChannels(rows.map(toChannel));
+    if (listError()) listError.set("");
   } finally {
     refreshing = false;
   }

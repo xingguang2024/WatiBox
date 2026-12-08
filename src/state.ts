@@ -15,6 +15,11 @@ export const live = signal(false);
 /** The active inbox filter (a `ConversationFilterType` value). */
 export const filter = signal(0);
 
+/** The first page is still on its way (the live list can take a minute). */
+export const listLoading = signal(false);
+/** Why the list is empty, when it is not "no conversations". */
+export const listError = signal("");
+
 /** Which platform the list shows; `null` is all of them. */
 export const channelFilter = signal<ChannelType | null>(null);
 
