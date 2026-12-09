@@ -63,6 +63,7 @@ export const en = {
   "chat.olderFailed": "Could not load earlier messages",
   "chat.windowClosed": "24h window closed · send a template",
   "chat.quote": "Quote",
+  "chat.copy": "Copy text",
   "chat.quoted": "Quoted: ",
   "chat.resend": "Resend",
   "chat.removeReaction": "Remove reaction",

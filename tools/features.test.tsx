@@ -55,7 +55,7 @@ test("quoting a message shows it above the composer", async () => {
 
   // The menu is the platform's own, so its items show up in `menu()`, not `texts()`.
   const items = app.menu() ?? [];
-  expect(items.map((item) => item.label)).toEqual(["Quote", "👍", "❤️", "😄"]);
+  expect(items.map((item) => item.label)).toEqual(["Copy text", "Quote", "👍", "❤️", "😄"]);
 });
 
 test("a tag can be added from the actions sheet", async () => {

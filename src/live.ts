@@ -349,6 +349,10 @@ export async function connect(session: Session): Promise<number | null> {
   // list arrives behind it; the panel shows that it is loading.
   await withAuth(() => api.getProfile());
 
+  // The demo rows stand in for a list; once the session is real they have to
+  // go, or the panel looks connected while showing made-up conversations.
+  replaceChannels([]);
+
   selectedId.set(null);
   backToList();
   liveMode.set(true);

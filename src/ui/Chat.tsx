@@ -27,6 +27,7 @@ import { openAttachment, openExternal, revealAttachment } from "../media";
 import { playbackError } from "../playback";
 import { readDropped } from "../files";
 import { Menu } from "nsh/desktop";
+import { Clipboard } from "nsh";
 import { ReplyPicker } from "./ReplyPicker";
 import { TemplatePicker } from "./TemplatePicker";
 import type { TemplateSummary } from "../templates";
@@ -238,6 +239,7 @@ export function Chat(props: { onBack: () => void }) {
   /** Right-click on a bubble: quote it, react to it, resend it. */
   function openMenu(m: Message, at?: { x: number; y: number }): void {
     const items = [
+      { label: t("chat.copy"), onSelect: () => void Clipboard.writeText(m.text) },
       { label: t("chat.quote"), onSelect: () => quoteMessage(m) },
       { label: "👍", onSelect: () => void reactTo(m.id, "👍").catch(() => attachError.set(t("chat.reactionFailed"))) },
       { label: "❤️", onSelect: () => void reactTo(m.id, "❤️").catch(() => attachError.set(t("chat.reactionFailed"))) },
@@ -494,6 +496,10 @@ export function Chat(props: { onBack: () => void }) {
                 ) : (
                 <View
                   onPress={m.state === "failed" ? () => retry(m.id) : undefined}
+                  // Selectable: drag a range over the text and copy it, as in
+                  // any other chat. The platform then owns right-click on the
+                  // glyphs; the menu is still one press away on the bubble's edge.
+                  selectable
                   onContextMenu={(e) => openMenu(m, e.pagePosition)}
                   style={{
                     maxWidth: 268,

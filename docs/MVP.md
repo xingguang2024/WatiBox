@@ -1149,3 +1149,32 @@ void loadFirstPage();   // 不阻塞连接
 - 轮询会避让首屏：`refreshList()` 在 `listLoading()` 时直接返回，避免首屏 + 轮询同时打两个慢查询
 
 `connect()` 现在返回 `number | null`（`null` = 连上了、列表还在路上），设置面板据此判断是否已完成。
+
+## 47. 加载中状态 · 文本可选中（2026-12-09）
+
+### 加载时不再显示测试数据
+
+`connect()` 之前只把 `liveMode` 置真，**demo 频道还留在列表里**——于是在 live 的十几秒加载期间，面板看起来"已连接"，显示的却是 Ana Duarte 这些编造的会话。上一版加的加载提示又要求 `channels().length === 0`，所以永远不出现。
+
+改法：`auth/profile` 通过之后（会话确实有效）立刻 `replaceChannels([])`，demo 行消失，加载提示才轮得到。清空放在 profile 之后而不是之前：万一 token 不对，至少还留着原来的画面，而不是一片空白。
+
+### 文本选取与复制
+
+`View` 有 `selectable`：一个视图里的文字共享一个选区（`crate::selection`），可以拖选、⌘C。消息气泡加上它：
+
+```tsx
+<View
+  selectable
+  onContextMenu={(e) => openMenu(m, e.pagePosition)}
+```
+
+同时右键菜单第一项加了 **Copy text**（整条消息，不用拖选）。两种方式都在：
+
+| 操作 | 结果 |
+|---|---|
+| 拖选文字 + ⌘C | 只复制选中的片段 |
+| 右键 → Copy text | 复制整条消息 |
+
+顺带发现 nsh **自带 `Clipboard`**（`writeText` / `readText` / `hasText` / `writeImage`…），上周自己写的 nshm 剪贴板模块是重复的，已删掉——设置面板的 Paste 按钮也改用 `Clipboard.readText()`，少一层 AppKit 代码。
+
+回归：`quoting a message shows it above the composer` 现在断言 `["Copy text", "Quote", "👍", "❤️", "😄"]`。

@@ -1,5 +1,4 @@
-import { effect, signal, Text, View } from "nsh";
-import { Clipboard } from "watibox-native";
+import { Clipboard, effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { HttpError } from "../api";
 import { t } from "../i18n";
@@ -80,8 +79,8 @@ export function WatiConfig(props: { onDone: () => void }) {
   }
 
   /** Pulls the profile straight from the clipboard: a long paste can be lost. */
-  function paste(): void {
-    const text = Clipboard.text().trim();
+  async function paste(): Promise<void> {
+    const text = (await Clipboard.readText()).trim();
     if (!text) {
       error.set(t("settings.noProfile"));
       return;
@@ -132,7 +131,7 @@ export function WatiConfig(props: { onDone: () => void }) {
       ) : null}
 
       <View
-        onPress={() => paste()}
+        onPress={() => void paste()}
         style={{ alignSelf: "flex-start", paddingVertical: 3, cursor: "pointer" }}
         hoverStyle={{ opacity: 0.7 }}
       >

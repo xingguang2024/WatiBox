@@ -12,13 +12,6 @@ mod platform_faces;
 #[path = "platform_faces_stub.rs"]
 mod platform_faces;
 
-#[cfg(target_os = "macos")]
-#[path = "clipboard.rs"]
-mod platform_clipboard;
-#[cfg(not(target_os = "macos"))]
-#[path = "clipboard_stub.rs"]
-mod platform_clipboard;
-
 mod util;
 mod files;
 
@@ -45,8 +38,7 @@ fn native(registry: &mut Registry) {
         .class::<Counter>()
         .module::<MenuFaces>()
         .module::<Voice>()
-        .module::<Files>()
-        .module::<Clipboard>();
+        .module::<Files>();
 }
 
 /// Reading a dropped file, and the media the panel plays and opens.
@@ -83,18 +75,6 @@ impl Files {
     /// Opens a URL outside the app (a link, `tel:`, `mailto:`, a Flow).
     pub fn external(url: String) -> bool {
         files::external(url)
-    }
-}
-
-/// The system clipboard.
-#[module]
-pub struct Clipboard;
-
-#[module]
-impl Clipboard {
-    /// The clipboard's text, or an empty string where it cannot be read.
-    pub fn text() -> String {
-        platform_clipboard::text()
     }
 }
 
