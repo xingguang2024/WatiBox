@@ -1178,3 +1178,48 @@ void loadFirstPage();   // 不阻塞连接
 顺带发现 nsh **自带 `Clipboard`**（`writeText` / `readText` / `hasText` / `writeImage`…），上周自己写的 nshm 剪贴板模块是重复的，已删掉——设置面板的 Paste 按钮也改用 `Clipboard.readText()`，少一层 AppKit 代码。
 
 回归：`quoting a message shows it above the composer` 现在断言 `["Copy text", "Quote", "👍", "❤️", "😄"]`。
+
+## 48. 菜单栏：数字自适应宽度，且不再整条重建（2026-12-09）
+
+两个问题，一个根因：布局把未读数当成**定宽**，又把未读数算进**重建签名**。
+
+### 数字被头像遮住
+
+`UNREAD` 写死 14pt，够放两位数，三位数（120）就压到第一个头像下面。
+
+改成**量出来的**：`set_count()` 创建/改写 label 后 `sizeToFit()`，把宽度存进 `UNREAD_W`，`faces_start()` 和 `width_for()` 都读它。
+
+存的时候踩了个坑：`AtomicU32` 存 `f64::to_bits()` 只保留低 32 位，而 14.0 的低 32 位全是 0 —— 宽度直接变 0。现在按 **0.01pt** 存整数（`(w * 100.0) as u32`），读回来除以 100。
+
+### 数字一变整条动画
+
+`apply()` 的签名是 `format!("u{unread}\n{faces}")`，所以每来一条消息，签名就变，`NSStatusBar::removeStatusItem` + 重新创建 —— 整条 strip 连头像一起闪一下。
+
+现在签名**只含头像**。头像没变时：
+
+```rust
+if let Some(strip) = slot.as_mut().filter(|strip| strip.signature == signature) {
+    strip.view.set_count(mtm, unread);          // 只改 label 文本
+    strip.item.setLength(strip.view.frame().size.width);  // 宽度就地调
+    return;
+}
+```
+
+`set_count()` 内部只做三件事：改 `stringValue`、`sizeToFit`、`relayout()` 重排标签位置。状态项不销毁、不重建，所以没有动画。
+
+### 顺带修的 tooltip
+
+原来每个头像注册一个 tooltip 矩形（`face_x(index)` 起、PITCH 宽）。`face_x` 现在随数字宽度变，这些矩形会失效。改成**整条一个矩形**，在 `stringForToolTip:point:userData:` 里用 `point.x` 反算index：
+
+```rust
+let index = ((point.x - faces_start()) / PITCH).floor();
+```
+
+### 测试
+
+`menu_faces.rs` 里加了 `#[cfg(test)]`（`nsh test` 会跑 crate 的 `cargo test`）：
+
+- `a_wider_count_pushes_the_faces_right_and_widens_the_item`：8pt → 20pt，断言头像右移、item 变宽 12pt
+- `the_count_sits_between_the_glyph_and_the_faces`：钉住 `unread_x` / `faces_start` / `width_for` 的公式
+
+菜单栏的像素效果仍然没有截图验证（这台机器的区域截图受屏幕休眠影响），但布局公式有测试锁住了。

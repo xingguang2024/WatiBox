@@ -30,8 +30,6 @@ const PAD: f64 = 2.0;
 const HEIGHT: f64 = 22.0;
 /// The tray glyph sits in the same item, to the left of the faces.
 const ICON: f64 = 20.0;
-/// Width the unread count takes when it is there.
-const UNREAD: f64 = 14.0;
 /// Breathing room between the glyph, the count and the faces.
 const GAP: f64 = 5.0;
 
@@ -59,15 +57,17 @@ impl Face {
 static IDS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static CLICKS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static COUNT: AtomicU32 = AtomicU32::new(0);
-/// The unread count as the strip was last built: it decides the layout.
-static UNREAD_COUNT: AtomicU32 = AtomicU32::new(0);
+/// The measured width of the count label, in hundredths of a point; 0 when
+/// there is none. (An atomic f64 does not exist, and truncating its bits to
+/// u32 would keep only the low word — 14.0 has all of those zero.)
+static UNREAD_W: AtomicU32 = AtomicU32::new(0);
 
 fn unread_width() -> f64 {
-    if UNREAD_COUNT.load(Ordering::Relaxed) > 0 {
-        UNREAD
-    } else {
-        0.0
-    }
+    UNREAD_W.load(Ordering::Relaxed) as f64 / 100.0
+}
+
+fn set_unread_width(width: f64) {
+    UNREAD_W.store((width * 100.0).round() as u32, Ordering::Relaxed);
 }
 
 /// Where the count starts: just right of the glyph.
@@ -144,6 +144,8 @@ struct StripIvars {
     faces: RefCell<Vec<Face>>,
     /** One label per face, kept so the initials sit on the circles. */
     labels: RefCell<Vec<Retained<NSTextField>>>,
+    /** The unread count, kept apart: it changes without touching the faces. */
+    count: RefCell<Option<Retained<NSTextField>>>,
     /** (index, dx) while a face shakes; TS runs the frames. */
     shake: Cell<Option<(usize, f64)>>,
 }
@@ -241,17 +243,19 @@ define_class!(
             &self,
             _view: &NSView,
             _tag: NSToolTipTag,
-            _point: NSPoint,
+            point: NSPoint,
             data: *mut c_void,
         ) -> *mut NSString {
-            // userData is the face index + 1 (null means "no data").
-            let index = data as usize;
+            // One rect covers the strip, so the face comes from where the
+            // pointer is: the rects stay right when the count widens.
+            let _ = data;
             let faces = self.ivars().faces.borrow();
-            let name = index
-                .checked_sub(1)
-                .and_then(|i| faces.get(i))
-                .map(|f| f.name.clone())
-                .unwrap_or_default();
+            let index = ((point.x - faces_start()) / PITCH).floor();
+            let name = if index >= 0.0 && (index as usize) < faces.len() {
+                faces[index as usize].name.clone()
+            } else {
+                String::new()
+            };
             Retained::autorelease_return(NSString::from_str(&name))
         }
     }
@@ -281,19 +285,14 @@ impl StripView {
         let this = Self::alloc(mtm).set_ivars(StripIvars {
             faces: RefCell::new(Vec::new()),
             labels: RefCell::new(Vec::new()),
+            count: RefCell::new(None),
             shake: Cell::new(None),
         });
         unsafe { msg_send![super(this), initWithFrame: frame] }
     }
 
-    fn render(&self, mtm: MainThreadMarker, faces: Vec<Face>, unread: u32) {
+    fn render(&self, mtm: MainThreadMarker, faces: Vec<Face>) {
         let count = faces.len();
-        UNREAD_COUNT.store(unread, Ordering::Relaxed);
-        let frame = NSRect::new(
-            NSPoint::new(0.0, 0.0),
-            NSSize::new(width_for(count), HEIGHT),
-        );
-        self.setFrame(frame);
 
         // Labels: one per face, centred on its circle.
         for label in self.ivars().labels.borrow_mut().drain(..) {
@@ -301,7 +300,7 @@ impl StripView {
         }
 
         let mut labels = Vec::with_capacity(count);
-        for (index, face) in faces.iter().enumerate() {
+        for face in faces.iter() {
             let label = NSTextField::labelWithString(&NSString::from_str(&face.initial), mtm);
             label.setFont(Some(&NSFont::boldSystemFontOfSize(9.0)));
             label.setTextColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(
@@ -311,36 +310,78 @@ impl StripView {
             // Measure the text, then centre that box in the circle: a 20pt-tall
             // text field puts the glyphs off-centre.
             label.sizeToFit();
-            let text_size = label.frame().size;
-            label.setFrame(NSRect::new(
-                NSPoint::new(
-                    face_x(index) + (DIAMETER - text_size.width) / 2.0,
-                    (HEIGHT - text_size.height) / 2.0,
-                ),
-                text_size,
-            ));
-            self.addSubview(&label);
-            labels.push(label);
-        }
-
-        // The unread count sits between the glyph and the faces.
-        if unread > 0 && count > 0 {
-            let label = NSTextField::labelWithString(&NSString::from_str(&unread.to_string()), mtm);
-            label.setFont(Some(&NSFont::boldSystemFontOfSize(10.0)));
-            label.setTextColor(Some(&NSColor::labelColor()));
-            label.setAlignment(NSTextAlignment::Left);
-            label.sizeToFit();
-            let size = label.frame().size;
-            label.setFrame(NSRect::new(
-                NSPoint::new(unread_x(), (HEIGHT - size.height) / 2.0),
-                size,
-            ));
             self.addSubview(&label);
             labels.push(label);
         }
 
         *self.ivars().labels.borrow_mut() = labels;
         *self.ivars().faces.borrow_mut() = faces;
+        self.relayout();
+    }
+
+    /// The count label: created, re-worded or removed, then everything reflows.
+    /// Only the number moves — the glyph and the faces stay where they are.
+    fn set_count(&self, mtm: MainThreadMarker, unread: u32) {
+        let mut slot = self.ivars().count.borrow_mut();
+
+        if unread == 0 || self.ivars().faces.borrow().is_empty() {
+            if let Some(label) = slot.take() {
+                label.removeFromSuperview();
+            }
+            set_unread_width(0.0);
+        } else {
+            let text = NSString::from_str(&unread.to_string());
+            let label = match slot.as_ref() {
+                Some(label) => {
+                    label.setStringValue(&text);
+                    label.clone()
+                }
+                None => {
+                    let label = NSTextField::labelWithString(&text, mtm);
+                    label.setFont(Some(&NSFont::boldSystemFontOfSize(10.0)));
+                    label.setTextColor(Some(&NSColor::labelColor()));
+                    label.setAlignment(NSTextAlignment::Left);
+                    self.addSubview(&label);
+                    *slot = Some(label.clone());
+                    label
+                }
+            };
+            label.sizeToFit();
+            let width = label.frame().size.width;
+            set_unread_width(width);
+        }
+
+        drop(slot);
+        self.relayout();
+    }
+
+    /// Sizes the strip and puts every label where the current layout says.
+    fn relayout(&self) {
+        let count = self.ivars().faces.borrow().len();
+        self.setFrame(NSRect::new(
+            NSPoint::new(0.0, 0.0),
+            NSSize::new(width_for(count), HEIGHT),
+        ));
+
+        for (index, label) in self.ivars().labels.borrow().iter().enumerate() {
+            let size = label.frame().size;
+            label.setFrame(NSRect::new(
+                NSPoint::new(
+                    face_x(index) + (DIAMETER - size.width) / 2.0,
+                    (HEIGHT - size.height) / 2.0,
+                ),
+                size,
+            ));
+        }
+
+        if let Some(label) = self.ivars().count.borrow().as_ref() {
+            let size = label.frame().size;
+            label.setFrame(NSRect::new(
+                NSPoint::new(unread_x(), (HEIGHT - size.height) / 2.0),
+                size,
+            ));
+        }
+
         self.setNeedsDisplay(true);
     }
 
@@ -378,10 +419,7 @@ pub fn set(spec: String) -> bool {
         *ids = faces.iter().map(|f| f.id.clone()).collect();
     }
 
-    let signature: String = format!(
-        "u{unread}\n{}",
-        faces.iter().map(Face::signature).collect::<Vec<_>>().join("\n")
-    );
+    let signature: String = faces.iter().map(Face::signature).collect::<Vec<_>>().join("\n");
 
     DispatchQueue::main().exec_async(move || {
         if let Some(mtm) = MainThreadMarker::new() {
@@ -396,7 +434,13 @@ fn apply(mtm: MainThreadMarker, faces: Vec<Face>, unread: u32, signature: String
     STRIP.with(|cell| {
         let mut slot = cell.borrow_mut();
 
-        if slot.as_ref().is_some_and(|strip| strip.signature == signature) {
+        // Same faces, another count: re-word the label and widen the item in
+        // place. Removing and re-adding the status item is what animated the
+        // whole strip every time a message arrived.
+        if let Some(strip) = slot.as_mut().filter(|strip| strip.signature == signature) {
+            strip.view.set_count(mtm, unread);
+            let width = strip.view.frame().size.width;
+            strip.item.setLength(width);
             COUNT.store(faces.len() as u32, Ordering::Relaxed);
             return;
         }
@@ -410,7 +454,6 @@ fn apply(mtm: MainThreadMarker, faces: Vec<Face>, unread: u32, signature: String
             return;
         }
 
-        UNREAD_COUNT.store(unread, Ordering::Relaxed);
         let width = width_for(faces.len());
         let item = NSStatusBar::systemStatusBar().statusItemWithLength(width);
         let Some(button) = item.button(mtm) else {
@@ -422,15 +465,14 @@ fn apply(mtm: MainThreadMarker, faces: Vec<Face>, unread: u32, signature: String
             NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, HEIGHT)),
         );
 
-        // Tooltips: one rect per face, owned by the view.
-        for index in 0..faces.len() {
-            let rect = NSRect::new(
-                NSPoint::new(face_x(index), 0.0),
-                NSSize::new(PITCH, HEIGHT),
+        // One tooltip rect over the whole strip: the face is found from the
+        // point when asked, so the rects never go stale when the count widens.
+        unsafe {
+            view.addToolTipRect_owner_userData(
+                NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, HEIGHT)),
+                &*view as &AnyObject,
+                std::ptr::null_mut(),
             );
-            unsafe {
-                view.addToolTipRect_owner_userData(rect, &*view as &AnyObject, (index + 1) as *mut c_void);
-            }
         }
 
         let area = unsafe {
@@ -449,7 +491,10 @@ fn apply(mtm: MainThreadMarker, faces: Vec<Face>, unread: u32, signature: String
         button.setImage(None);
         button.setTitle(&NSString::from_str(""));
         button.addSubview(&view);
-        view.render(mtm, faces.clone(), unread);
+        view.render(mtm, faces.clone());
+        view.set_count(mtm, unread);
+        let width = view.frame().size.width;
+        item.setLength(width);
 
         COUNT.store(faces.len() as u32, Ordering::Relaxed);
         *slot = Some(Strip { item, view, faces, signature });
@@ -562,4 +607,35 @@ fn json_string(value: &str) -> String {
     }
     out.push('"');
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The count is measured, not guessed: a wide number has to push the faces
+    /// right and widen the item, or it ends up under the first avatar.
+    #[test]
+    fn a_wider_count_pushes_the_faces_right_and_widens_the_item() {
+        set_unread_width(0.0);
+        let (narrow_item, narrow_faces) = (width_for(3), faces_start());
+        assert_eq!(narrow_faces, PAD + ICON + GAP);
+
+        set_unread_width(8.0);
+        let (one_digit_item, one_digit_faces) = (width_for(3), faces_start());
+        assert_eq!(one_digit_faces, narrow_faces + 8.0 + GAP);
+
+        set_unread_width(20.0);
+        let (three_digit_item, three_digit_faces) = (width_for(3), faces_start());
+        assert!(three_digit_faces > one_digit_faces);
+        assert!((three_digit_item - one_digit_item - 12.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_count_sits_between_the_glyph_and_the_faces() {
+        set_unread_width(14.0);
+        assert_eq!(unread_x(), PAD + ICON + GAP);
+        assert_eq!(faces_start(), PAD + ICON + GAP + 14.0 + GAP);
+        assert_eq!(width_for(3), faces_start() + DIAMETER + PITCH * 2.0 + PAD);
+    }
 }
