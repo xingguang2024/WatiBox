@@ -60,6 +60,7 @@ export const en = {
   // chat
   "chat.drop": "Drop to send",
   "chat.older": "Earlier messages",
+  "chat.loadingOlder": "Loading earlier messages…",
   "chat.olderFailed": "Could not load earlier messages",
   "chat.windowClosed": "24h window closed · send a template",
   "chat.quote": "Quote",

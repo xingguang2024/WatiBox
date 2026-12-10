@@ -7,6 +7,7 @@ import {
   clearQuote,
   hasOlder,
   loadOlder,
+  loadingOlder,
   loadReplies,
   quote,
   quoteMessage,
@@ -41,9 +42,23 @@ import { TemplateMessage } from "./Template";
 /** Only the members of `ScrollRef` this file uses. */
 interface ScrollBody {
   scrollToEnd(options?: { animated?: boolean }): void;
+  scrollTo(options: { x?: number; y?: number; animated?: boolean }): void;
 }
 
 let body: ScrollBody | null = null;
+
+/**
+ * Scrolling up into the history: the offset and the content's height are kept
+ * so that a page arriving above the viewport can be absorbed without the
+ * messages on screen moving.
+ */
+let lastOffset = 0;
+let contentHeight = 0;
+let anchorOffset: number | null = null;
+let anchorHeight = 0;
+
+/** Within this many points of the top, the next page is asked for. */
+const OLDER_THRESHOLD = 90;
 
 const picker = signal(false);
 const actions = signal(false);
@@ -395,16 +410,50 @@ export function Chat(props: { onBack: () => void }) {
       </View>
 
       <Scroll
+        testID="chat-body"
         ref={(node) => {
           body = node;
         }}
         scrollbar={false}
         style={{ flex: 1 }}
-        contentStyle={{ flexGrow: 1, justifyContent: "flex-end", paddingTop: 6, paddingBottom: 10 }}
+        onScroll={(e) => {
+          lastOffset = e.offset.y;
+          contentHeight = e.contentSize.height;
+          if (e.offset.y <= OLDER_THRESHOLD && hasOlder() && !loadingOlder()) {
+            anchorOffset = lastOffset;
+            anchorHeight = contentHeight;
+            void loadOlder().catch(() => attachError.set(t("chat.olderFailed")));
+          }
+        }}
+        contentStyle={{ paddingTop: 6, paddingBottom: 10 }}
       >
-        {hasOlder() ? (
+        <View
+          onLayout={(e) => {
+            const height = e.bounds.size.height;
+            // A page arrived above the viewport: put the scroll back where the
+            // reader was, now that the content above them is taller.
+            if (anchorOffset !== null && height !== anchorHeight) {
+              const next = anchorOffset + (height - anchorHeight);
+              body?.scrollTo({ y: next, animated: false });
+              lastOffset = next;
+              anchorOffset = null;
+            }
+            contentHeight = height;
+          }}
+          style={{ flexGrow: 1, justifyContent: "flex-end" }}
+        >
+        {loadingOlder() ? (
+          <View style={{ alignItems: "center", paddingTop: 8, paddingBottom: 2 }}>
+            <Text style={{ fontSize: 9.5, color: p.faint }}>{t("chat.loadingOlder")}</Text>
+          </View>
+        ) : hasOlder() ? (
           <View
-            onPress={() => void loadOlder().catch(() => attachError.set(t("chat.olderFailed")))}
+            onPress={() => {
+              // Short threads cannot be scrolled, so the page stays one press away.
+              anchorOffset = lastOffset;
+              anchorHeight = contentHeight;
+              void loadOlder().catch(() => attachError.set(t("chat.olderFailed")));
+            }}
             style={{ alignItems: "center", paddingTop: 8, cursor: "pointer" }}
           >
             <View
@@ -548,6 +597,7 @@ export function Chat(props: { onBack: () => void }) {
 
           }}
         </Each>
+        </View>
       </Scroll>
 
       {closed() ? (

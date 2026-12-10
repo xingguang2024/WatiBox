@@ -1223,3 +1223,60 @@ let index = ((point.x - faces_start()) / PITCH).floor();
 - `the_count_sits_between_the_glyph_and_the_faces`：钉住 `unread_x` / `faces_start` / `width_for` 的公式
 
 菜单栏的像素效果仍然没有截图验证（这台机器的区域截图受屏幕休眠影响），但布局公式有测试锁住了。
+
+## 49. 往上滚加载历史（2026-12-10）
+
+对齐 Web 端：它按 `filter.lastId`（最早一条的 id）翻页，我们本来就是 `listMessages(channelId, firstId, 30)`，线上是一样的，只是触发方式不同——原来只有顶上一个「更早的消息」按钮。
+
+### 滚动触发
+
+```tsx
+<Scroll
+  onScroll={(e) => {
+    lastOffset = e.offset.y;
+    contentHeight = e.contentSize.height;
+    if (e.offset.y <= OLDER_THRESHOLD && hasOlder() && !loadingOlder()) { … }
+  }}
+```
+
+阈值 `OLDER_THRESHOLD = 90`。`loadingOlder` 是新的信号，防止一次滚动连着发好几个请求。
+
+### 位置不跳
+
+往上翻页最容易翻车的地方：新内容插在**上面**，如果不管，正在看的那几行会被推下去。
+
+`Scroll` 没有 `maintainVisibleContentPosition`（那是 `List` 的），所以手动锚定：
+
+```tsx
+<View
+  onLayout={(e) => {
+    const height = e.bounds.size.height;
+    if (anchorOffset !== null && height !== anchorHeight) {
+      const next = anchorOffset + (height - anchorHeight);
+      body?.scrollTo({ y: next, animated: false });   // 补上长出来的高度
+      anchorOffset = null;
+    }
+    contentHeight = height;
+  }}
+>
+```
+
+请求前记下 `anchorOffset`（当前 offset）和 `anchorHeight`（当前内容高度）；内容变高后把 offset 加上差值，视口里的字就留在原地。
+
+### 按钮留着
+
+内容比视口短时滚不动，滚动永远触发不了——所以「更早的消息」按钮保留，只是加载中会换成一行 `Loading earlier messages…`。
+
+### demo 也能翻
+
+`loadOlder()` 的非 live 分支现在会造 3 页假历史（每页 3 条，文案各不相同），`App.open()` 在 demo 下把 `hasOlder` 置真。这样不用连账号也能试滚动。
+
+### 测试
+
+`tools/older.test.tsx`：连开线程 → 连续上滑 → 断言屏幕上文字变多、且出现某一页的文案。滑到顶时 `app.scroll` 会抛「at 0 of 802」，循环里 catch 掉当终止条件。
+
+`texts()` 只返回**屏幕上**的字，所以断言不能写"原来的消息还在"——它们已经滚出视口了。
+
+### 环境备注
+
+本机 nsh 已是 **0.9.0**，crate 还钉在 0.8.1。`nsh test` 会先报 "described by nsh 0.8.1 and this nsh is 0.9.0"，删掉 `.nsh/rust/` + `target/debug/*-describe*` 后正常。web 截图那套（wasm 的 `nsh-testing`）在 0.9.0 下编译不过（E0599），截图这轮没重出。

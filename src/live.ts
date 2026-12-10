@@ -742,15 +742,38 @@ export function disconnect(): void {
 
 /** Whether the open thread has messages older than the ones we hold. */
 export const hasOlder = signal(false);
+/** A page of history is on its way: the thread shows it and ignores scroll. */
+export const loadingOlder = signal(false);
 /** The list's next page, when the server gave us one. */
 export const listToken = signal<string | null>(null);
 
 /** Prepends the next page of the open thread. */
 export async function loadOlder(): Promise<void> {
+  if (loadingOlder()) return;
   const channel = channels().find((c) => c.id === selectedId());
   if (!channel) return;
   if (!liveMode()) {
-    hasOlder.set(false);
+    // Demo: a few pages of earlier messages, so the scroll can be tried out.
+    const page = Math.floor(channel.messages.filter((m) => m.id.startsWith("older_")).length / 3) + 1;
+    if (page > 3) {
+      hasOlder.set(false);
+      return;
+    }
+    const first = channel.messages[0];
+    const words = [
+      "Claro, pode mandar por aqui.",
+      "Já resolvi, obrigado!",
+      "Qualquer coisa estou por aqui.",
+    ][page - 1];
+    const older = [0, 1, 2].map((index) => ({
+      id: `older_${page}_${index}`,
+      text: words,
+      at: (first?.at ?? Date.now()) - (index + 1) * HOUR,
+      mine: false,
+      kind: "text" as const,
+    }));
+    patchChannel(channel.id, (c) => ({ ...c, messages: [...older, ...c.messages] }));
+    hasOlder.set(page < 3);
     return;
   }
 
@@ -760,17 +783,22 @@ export async function loadOlder(): Promise<void> {
     return;
   }
 
-  const res = await withAuth(() => api.listMessages(channel.id, first.id, 30));
-  const payload = res.result;
-  const rows = Array.isArray(payload) ? payload : (payload?.items ?? []);
-  const older = rows.map(toMessage).filter((m) => !channel.messages.some((c) => c.id === m.id));
-  hasOlder.set(older.length >= 30);
+  loadingOlder.set(true);
+  try {
+    const res = await withAuth(() => api.listMessages(channel.id, first.id, 30));
+    const payload = res.result;
+    const rows = Array.isArray(payload) ? payload : (payload?.items ?? []);
+    const older = rows.map(toMessage).filter((m) => !channel.messages.some((c) => c.id === m.id));
+    hasOlder.set(older.length >= 30);
 
-  if (older.length > 0) {
-    patchChannel(channel.id, (c) => ({
-      ...c,
-      messages: [...older.sort((a, b) => a.at - b.at), ...c.messages],
-    }));
+    if (older.length > 0) {
+      patchChannel(channel.id, (c) => ({
+        ...c,
+        messages: [...older.sort((a, b) => a.at - b.at), ...c.messages],
+      }));
+    }
+  } finally {
+    loadingOlder.set(false);
   }
 }
 

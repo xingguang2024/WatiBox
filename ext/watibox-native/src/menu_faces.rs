@@ -618,7 +618,7 @@ mod tests {
     #[test]
     fn a_wider_count_pushes_the_faces_right_and_widens_the_item() {
         set_unread_width(0.0);
-        let (narrow_item, narrow_faces) = (width_for(3), faces_start());
+        let (_narrow_item, narrow_faces) = (width_for(3), faces_start());
         assert_eq!(narrow_faces, PAD + ICON + GAP);
 
         set_unread_width(8.0);

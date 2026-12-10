@@ -5,7 +5,7 @@ import { clearFaces, pollFaceClick, refreshFaceCount, shakeFace, syncFaces } fro
 import { FILTERS } from "./src/filters";
 import { isRtl, tf, t } from "./src/i18n";
 import { loadSettings } from "./src/settings";
-import { clearSearch, listToken, loadCounts, loadMoreList, runSearch, searchHits } from "./src/live";
+import { clearSearch, hasOlder, listToken, loadCounts, loadMoreList, runSearch, searchHits } from "./src/live";
 import { Input } from "nsh/base";
 import { MOTION, MOTION as M } from "./src/motion";
 import { signalrConnected } from "./src/signalr";
@@ -620,7 +620,13 @@ function jump(index: number): void {
 /** Opens a channel, and fetches its thread when the panel is live. */
 function open(id: string): void {
   openChannel(id);
-  if (live()) openThread(id).catch(() => {});
+  if (live()) {
+    openThread(id).catch(() => {});
+  } else {
+    // Demo threads page too, so the scroll can be tried without a session.
+    const channel = channels().find((c) => c.id === id);
+    hasOlder.set((channel?.messages.length ?? 0) > 0);
+  }
 }
 
 mount(() => <App />);
