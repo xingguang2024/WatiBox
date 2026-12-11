@@ -7,7 +7,7 @@
 | 版本 | v0.1（评审稿） |
 | 日期 | 2026-12-04 |
 | 状态 | 待评审：范围、API 契约、语音方案 |
-| 技术底座 | NSH 0.8.1（TSX UI）+ Rust nshm（原生能力） |
+| 技术底座 | NSH 0.9.0（TSX UI）+ Rust nshm（原生能力） |
 | 关联文档 | [`api-map.md`](./api-map.md)（接口契约）、[`nsh-capability-matrix.md`](./nsh-capability-matrix.md)（框架能力与缺口） |
 | 参照产品 | [Hoy](https://gethoy.app/)（菜单栏轻协作，macOS 原生派） |
 

@@ -1280,3 +1280,33 @@ let index = ((point.x - faces_start()) / PITCH).floor();
 ### 环境备注
 
 本机 nsh 已是 **0.9.0**，crate 还钉在 0.8.1。`nsh test` 会先报 "described by nsh 0.8.1 and this nsh is 0.9.0"，删掉 `.nsh/rust/` + `target/debug/*-describe*` 后正常。web 截图那套（wasm 的 `nsh-testing`）在 0.9.0 下编译不过（E0599），截图这轮没重出。
+
+## 50. 升级 nsh 0.9.0（2026-12-11）
+
+`nsh-core` / `nsh-base` 0.8.1 → 0.9.0，CI 的 `NSH_VERSION` 跟着改成 v0.9.0。
+
+**代码零改动**：`cargo check` 和 `nsh check` 都直接过——0.9.0 的重命名（clipboard / List / NavStack / when / each）在 Rust 侧和 TSX 侧都没碰到我们用的那部分。
+
+验证：
+
+```
+✓ 66 tests: 66 passed, 0 failed
+✓ tools/mb.test.tsx › menu bar faces stay up（macOS 原生宿主，3m11s）
+```
+
+macOS 那条专门跑了一遍：`define_class!`、`NSStatusItem`、`NSPasteboard` 这些 AppKit 调用在 0.9.0 下没变。
+
+### 打包的一个已知坑
+
+0.9.0 会 strip runner 的符号，rustc 因此编出 LINKEDIT 字符串池没对齐的 proc-macro dylib，macOS 27 的 dyld 拒绝加载（表现为 `can't find crate for rustversion`）。CI 的打包步骤加了：
+
+```yaml
+- name: Package
+  run: CARGO_PROFILE_RUNNER_STRIP=false nsh package --target macos
+```
+
+不 strip 的 runner 反而比 0.8.1 strip 过的还小（23.6 MB vs 30.8 MB）。
+
+### 还没好的
+
+`nsh test --target web` 在 0.9.0 下编不过 `nsh-testing`（`&screen::Screen is not an iterator`，E0599）——那是 nsh 自己的测试 crate 在 wasm 目标上的问题。所以 `docs/shots/*.png` 这批网页截图停在 0.8.1 时代，等上游修。

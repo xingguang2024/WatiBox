@@ -48,7 +48,7 @@ it from Actions → Package → Run workflow when a build from `main` is needed.
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
-The workflow pins `nsh` (its lock and `nsh-core` are for 0.8.1) and runs `nsh check`, the test suite, then
+The workflow pins `nsh` (its lock and `nsh-core` are for 0.9.0) and runs `nsh check`, the test suite, then
 `nsh package --target macos` — no `--arch`, so the package matches the runner's own processor.
 
 `runs-on` is `macos-latest` unless the repository sets a `MACOS_RUNNER` variable: hosted image names differ per account
