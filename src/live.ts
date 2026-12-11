@@ -188,6 +188,7 @@ export function toMessage(row: api.MessageRow): Message {
   const handle = mediaHandle(row.data);
   const fileName = handle?.name ?? media?.fileName;
   const shownName = media?.fileName ?? handle?.name;
+  const alt = shownName && shownName !== fileName ? shownName : undefined;
   const uri = handle?.uri;
   const label = labelFor(row.type);
   const fallback = fileName
@@ -211,15 +212,16 @@ export function toMessage(row: api.MessageRow): Message {
     // The file endpoints take the server's name, so a card fetches the bytes
     // the first time it is opened; a URL (a channel's picture) shows at once.
     voice: isVoiceKind(kind)
-      ? { seconds: media?.duration ?? 0, size: media?.size ?? 0, fileName, uri }
+      ? { seconds: media?.duration ?? 0, size: media?.size ?? 0, fileName, uri, alt }
       : undefined,
-    image: isImageKind(kind) ? { fileName, uri } : undefined,
+    image: isImageKind(kind) ? { fileName, uri, alt } : undefined,
     file: isFileKind(kind)
       ? {
           name: shownName ?? row.text?.trim() ?? "attachment",
           size: media?.size ?? 0,
           mime: media?.mimeType ?? mimeFor(fileName ?? ""),
           fileName,
+          alt,
         }
       : undefined,
   };
@@ -798,7 +800,7 @@ export async function openThread(channelId: string): Promise<void> {
   // failed whenever it capped the page below what we asked for, and the thread
   // then looked like it had no history at all.
   olderCursor.set(meta.lastId ?? null);
-  hasOlder.set(moreHistory(meta, messages.length, 40));
+  hasOlder.set(moreHistory(meta, messages.length));
 }
 
 export async function sendLive(text: string): Promise<void> {
@@ -1125,11 +1127,15 @@ export function disconnect(): void {
 /** Whether the open thread has messages older than the ones we hold. */
 export const hasOlder = signal(false);
 
-/** Whether another page is behind the one just read. The server's own flag
- * wins; the count is only a fallback for an API that does not send one. */
-export function moreHistory(meta: { hasNextPage?: boolean } | undefined, got: number, asked: number): boolean {
+/**
+ * Whether another page is behind the one just read. The server's own flag wins;
+ * without one, a page that brought anything means there may be more, and only
+ * an empty page ends it. Guessing from the page size hid the button entirely
+ * whenever the server capped the page below what we asked for.
+ */
+export function moreHistory(meta: { hasNextPage?: boolean } | undefined, got: number): boolean {
   if (meta?.hasNextPage !== undefined) return meta.hasNextPage;
-  return got >= asked;
+  return got > 0;
 }
 /** The server's own cursor for the page above: guessing it from the oldest
  * message breaks when the thread holds rows we filter out (tickets, notes). */

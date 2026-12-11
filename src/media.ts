@@ -10,8 +10,8 @@ import { cachedPath, openPath, revealPath, saveBytes } from "./files";
 
 /** Saved paths, per file name: the published signal drives the UI. */
 const paths = signal<Record<string, string>>({});
-/** Names whose bytes never arrived (no session, a 404, a demo file). */
-const missing = signal<Record<string, true>>({});
+/** Names whose bytes never arrived, and why (no session, a 404, a timeout). */
+const missing = signal<Record<string, string>>({});
 const inflight = new Map<string, Promise<string | null>>();
 /** What the nshm already had, read once per name. */
 const known = new Map<string, string>();
@@ -50,6 +50,11 @@ export function uriOf(name: string | undefined): string | undefined {
 }
 
 /** Whether those bytes could not be had (so the card stops asking). */
+/** Why the bytes never came, when they did not. */
+export function missingReason(name: string | undefined): string {
+  return name ? missing()[name] ?? "" : "";
+}
+
 export function isMissing(name: string | undefined): boolean {
   return Boolean(name && missing()[name]);
 }
@@ -66,13 +71,17 @@ export function remember(name: string, base64: string): string | null {
   return path;
 }
 
-function markMissing(name: string): void {
-  missing.update((map) => ({ ...map, [name]: true as const }));
+function markMissing(name: string, reason = ""): void {
+  missing.update((map) => ({ ...map, [name]: reason }));
 }
 
-/** Saves `name` locally, downloading it from the API when it is not here yet. */
-export async function ensure(name: string): Promise<string | null> {
-  const have = pathOf(name);
+/**
+ * The bytes of `name`, downloading them once. `also` is a second name the same
+ * bytes may answer to: rows disagree about whether the handle is `data` or
+ * `media.fileName`, so the second is tried when the first 404s.
+ */
+export async function ensure(name: string, also?: string): Promise<string | null> {
+  const have = pathOf(name) ?? (also ? pathOf(also) : undefined);
   if (have) return have;
   if (isMissing(name)) return null;
 
@@ -80,19 +89,25 @@ export async function ensure(name: string): Promise<string | null> {
   if (running) return running;
 
   const task = (async () => {
-    try {
-      const data = await downloadMedia(name);
-      const path = data ? saveBytes(name, data) : null;
-      if (!path) throw new Error("could not save");
-      publish(name, path);
-      return path;
-    } catch {
-      markMissing(name);
-      return null;
-    } finally {
-      inflight.delete(name);
+    let reason = "";
+    for (const candidate of also && also !== name ? [name, also] : [name]) {
+      try {
+        const data = await downloadMedia(candidate);
+        const path = data ? saveBytes(candidate, data) : null;
+        if (!path) continue;
+        publish(name, path);
+        return path;
+      } catch (error) {
+        // Try the other name before giving up on the file.
+        reason = error instanceof Error ? error.message : String(error);
+      }
     }
-  })();
+    markMissing(name, reason);
+    return null;
+  })().finally(() => {
+    // Cleared when it settles, so a later attempt can try again.
+    inflight.delete(name);
+  });
 
   inflight.set(name, task);
   return task;

@@ -1,7 +1,13 @@
 import { effect, Image, Text, View } from "nsh";
 import { t } from "../i18n";
-import { ensure, fileUri, isMissing, uriOf } from "../media";
+import { ensure, fileUri, isMissing, missingReason, uriOf } from "../media";
 import { palette } from "../theme";
+
+/** Why the bytes did not come, when they did not: a 404 and a timeout read differently. */
+function reasonSuffix(name: string | undefined): string {
+  const reason = missingReason(name);
+  return reason ? ` (${reason})` : "";
+}
 
 /** A picture or sticker in the thread; pressing it opens the lightbox. */
 export function ImageBubble(props: {
@@ -10,6 +16,8 @@ export function ImageBubble(props: {
   uri?: string;
   /** The server's name for them, fetched (and cached) on first open. */
   fileName?: string;
+  /** The other name the same bytes answer to, when the row has both. */
+  alt?: string;
   onOpen: (uri: string) => void;
   onError?: (message: string) => void;
 }) {
@@ -20,7 +28,7 @@ export function ImageBubble(props: {
   effect(() => {
     const name = props.fileName;
     if (!name || props.uri) return;
-    void ensure(name).catch(() => {});
+    void ensure(name, props.alt).catch(() => {});
   });
 
   /** Reads the media signal, so it refreshes when the bytes land. */
@@ -38,7 +46,7 @@ export function ImageBubble(props: {
       props.onError?.(t("chat.mediaUnavailable"));
       return;
     }
-    void ensure(props.fileName)
+    void ensure(props.fileName, props.alt)
       .then((path) => {
         if (!path) {
           props.onError?.(t("chat.mediaUnavailable"));
@@ -79,7 +87,9 @@ export function ImageBubble(props: {
         >
           <Text style={{ fontSize: 11, color: props.mine ? p.onBubbleOut : p.sub }}>{t("chat.image")}</Text>
           {isMissing(props.fileName) ? (
-            <Text style={{ fontSize: 9.5, color: p.faint }}>{t("chat.mediaUnavailable")}</Text>
+            <Text style={{ fontSize: 9.5, color: p.faint }}>
+              {`${t("chat.mediaUnavailable")}${reasonSuffix(props.fileName)}`}
+            </Text>
           ) : null}
         </View>
       )}

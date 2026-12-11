@@ -283,11 +283,11 @@ test("ticket events and private notes are system rows, not messages", () => {
 test("the server's own flag decides whether there is more history", () => {
   // A page capped below what was asked must still page: guessing from the count
   // made a thread with a long history look like it only had today.
-  expect(moreHistory({ hasNextPage: true }, 12, 40)).toBe(true);
-  expect(moreHistory({ hasNextPage: false }, 40, 40)).toBe(false);
-  // Only an API that says nothing falls back to the count.
-  expect(moreHistory({}, 40, 40)).toBe(true);
-  expect(moreHistory(undefined, 39, 40)).toBe(false);
+  expect(moreHistory({ hasNextPage: true }, 12)).toBe(true);
+  expect(moreHistory({ hasNextPage: false }, 40)).toBe(false);
+  // Only an API that says nothing falls back to "did this page bring anything".
+  expect(moreHistory({}, 12)).toBe(true);
+  expect(moreHistory(undefined, 0)).toBe(false);
 });
 
 test("a link in a message becomes a segment of its own", () => {

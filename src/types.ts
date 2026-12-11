@@ -73,6 +73,8 @@ export interface FileMeta {
   mime: string;
   /** The server's handle for the bytes (`media.fileName`), when it differs. */
   fileName?: string;
+  /** The other name the same bytes answer to, as `LocalMedia.alt`. */
+  alt?: string;
 }
 
 /** Bytes that live somewhere: a bundled sample, a cached path, or a name to fetch. */
@@ -81,6 +83,9 @@ export interface LocalMedia {
   uri?: string;
   /** The server's name for them (`media.fileName`), for the file endpoints. */
   fileName?: string;
+  /** The other name the same bytes answer to (`data` or `media.fileName`):
+   * rows disagree about which one the download endpoint takes. */
+  alt?: string;
 }
 
 export type ImageMeta = LocalMedia;

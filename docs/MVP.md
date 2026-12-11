@@ -1323,3 +1323,35 @@ macOS 那条专门跑了一遍：`define_class!`、`NSStatusItem`、`NSPasteboar
 | 模板头图 / 正文 | 头图把 `mediaHeaderLink` 当 URL 直接喂给 `Image`；正文不解析 WhatsApp 标记 | 头图改走 `ensure`/`uriOf` 媒体缓存（`TemplatePicture`）；`whatsappText()` 解析 `*bold*` / `_italic_` / `~strike~` |
 
 顺带修了一个测试竞态：菜单栏的两个布局测试共享 `UNREAD_W` 静态量，cargo 并行跑会互相踩。合并成一条顺序执行的测试。
+
+## 52. 图片仍不出 / 没有加载更多（2026-12-11 下午）
+
+上一轮改完，实测仍然不对。两个都往「宽容」方向再走一步：
+
+### 加载更多的按钮
+
+原来 `hasOlder` 只在服务端说 `hasNextPage: true` 或「一页拿满」时才为真。服务端一旦不给这个字段、且返回的条数少于我们请求的 40，按钮就永远不出现。
+
+```ts
+export function moreHistory(meta, got) {
+  if (meta?.hasNextPage !== undefined) return meta.hasNextPage;
+  return got > 0;   // 这一页有东西，就当后面还有
+}
+```
+
+现在：**只要有消息就显示按钮**，直到某一页什么都没带回来才收起来。代价是短会话多点一次空请求，换「永远看得到入口」。
+
+### 图片
+
+下载键现在有两个候选：`media.data`（去前导 `/`）优先，失败再试 `media.fileName`——行数据在两者之间并不一致，Web 端两种都出现过。
+
+`ensure(name, also)` 会依次尝试，并把**失败原因**记下来：
+
+```ts
+ensure(fileName, alt)          // 两个键都试
+missingReason(fileName)        // "http_404" / "服务器响应超时 (45s)" / …
+```
+
+气泡占位现在显示 `媒体不可用 (http_404)` 这样一行，而不是笼统的「不可用」。下次再出问题，一眼能看出是路径不对（404）还是网络（超时）。
+
+模型里加了 `alt`：`LocalMedia.alt` / `FileMeta.alt`，`toMessage` 在两个键不同时把它填上。
