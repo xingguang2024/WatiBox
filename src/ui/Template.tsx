@@ -1,7 +1,20 @@
-import { t } from "../i18n";
+import { t, tf } from "../i18n";
 import { Clipboard, Image, Scroll, signal, Text, View } from "nsh";
+import { clock, dayLabel } from "../format";
 import { palette } from "../theme";
-import type { TemplateButton, TemplateCard, TemplateData } from "../types";
+import type { TemplateButton, TemplateCard, TemplateData, TemplateHeader } from "../types";
+
+/** `HeaderMessageTemplateComponentType`: none, text, image, video, document. */
+const HEADER_BY_CODE: Record<number, string> = { 1: "text", 2: "image", 3: "video", 4: "document" };
+
+/** `image` | `video` | `document` | `text` | `""`, from `typeString` or the numeric `type`. */
+export function headerKind(header: TemplateHeader | undefined): string {
+  if (!header) return "";
+  const named = typeof header.typeString === "string" ? header.typeString.toLowerCase() : "";
+  if (named) return named;
+  const code = Number(header.type);
+  return Number.isFinite(code) ? HEADER_BY_CODE[code] ?? "" : "";
+}
 
 /** A function, not a map: the labels must follow the language signal. */
 function mediaLabel(kind: string): string {
@@ -12,18 +25,26 @@ function mediaLabel(kind: string): string {
 }
 
 function headerLabel(header: NonNullable<TemplateData["header"]>): string {
-  const kind = typeof header.typeString === "string" ? header.typeString.toLowerCase() : "";
-  return mediaLabel(kind);
+  return mediaLabel(headerKind(header));
 }
 
-/** Where a button goes: `link` opens outside, the rest answer here. */
+/** Where a button goes: `link` and `call` open outside, `copy` writes the clipboard, the rest answer here. */
 type ButtonKind = "link" | "call" | "copy" | "flow" | "reply";
 
+/**
+ * `subType` arrives lower-cased from the timeline (`ButtonMessageTemplateComponentSubtype`:
+ * `quick_reply`, `url`, `call`, `copy_code`, `copy_offer_code`, `flow`, `order_details`,
+ * `launch_catalog`, `voice_call`, `zero_tap`, `request_contact_info`) and upper-cased from
+ * the template API, so both are read. `order_details` and the one-tap OTP buttons are
+ * links; `launch_catalog` and `request_contact_info` answer here like a quick reply.
+ */
 function kindOf(button: TemplateButton): ButtonKind {
   const sub = (button.subType ?? "").toUpperCase();
-  if (button.url || sub === "URL" || sub === "WEBSITE" || button.type === 7) return "link";
-  if (button.phoneNumber || sub === "CALL" || sub === "PHONE_NUMBER") return "call";
-  if (sub === "COPY_CODE" || sub === "OTP") return "copy";
+  if (button.url || ["URL", "WEBSITE", "ORDER_DETAILS", "ONE_TAP", "ZERO_TAP", "OTP"].includes(sub) || button.type === 7) {
+    return "link";
+  }
+  if (button.phoneNumber || ["CALL", "PHONE_NUMBER", "VOICE_CALL"].includes(sub)) return "call";
+  if (sub === "COPY_CODE" || sub === "COPY_OFFER_CODE") return "copy";
   if (sub === "FLOW") return "flow";
   return "reply";
 }
@@ -53,6 +74,16 @@ export interface TemplateActions {
 
 const copyNotice = signal("");
 
+/** A `copy` button writes its code and says so for a moment. */
+function copyCode(button: TemplateButton): void {
+  const code = button.code ?? button.text;
+  void Promise.resolve(Clipboard.writeText(code)).catch(() => undefined);
+  copyNotice.set(code);
+  setTimeout(() => {
+    if (copyNotice() === code) copyNotice.set("");
+  }, 1600);
+}
+
 /** A WhatsApp template: header, body, footer, buttons, carousel, catalog, order. */
 export function TemplateMessage(
   props: { template: TemplateData; mine: boolean } & TemplateActions,
@@ -66,13 +97,18 @@ export function TemplateMessage(
   const fill = props.mine ? "rgba(255,255,255,0.12)" : p.chip;
 
   const header = tpl.header;
-  const kind = typeof header?.typeString === "string" ? header.typeString.toLowerCase() : "";
+  const kind = headerKind(header);
+  // A document is named by its file; a header with a file name and no type is one too.
   const isDocument =
     kind === "document" || (!header?.link && Boolean(header?.fileName) && kind !== "image" && kind !== "video");
+  // A picture header's bytes are at `link`; a video header's link is a video, which the
+  // panel cannot play, so it is a labelled row that opens outside.
   const isMedia = !isDocument && (Boolean(header?.link) || kind === "image" || kind === "video");
   const hasMedia = isDocument || isMedia;
+  const isPicture = isMedia && kind !== "video" && Boolean(header?.link);
 
   const offer = tpl.limitedTimeOffer;
+  const offerEnds = offer?.expiresAt && offer.expiresAt > 0 ? `${dayLabel(offer.expiresAt)} ${clock(offer.expiresAt)}` : "";
   const products = tpl.products ?? [];
   const order = tpl.order;
 
@@ -88,11 +124,9 @@ export function TemplateMessage(
       }}
     >
       {hasMedia && header ? (
-        header.link ? (
+        isPicture && header.link ? (
           <View
-            onPress={() =>
-              kind === "document" ? props.onOpenLink?.(header.link ?? "") : props.onOpenImage?.(header.link ?? "")
-            }
+            onPress={() => props.onOpenImage?.(header.link ?? "")}
             style={{ cursor: "pointer" }}
             hoverStyle={{ opacity: 0.94 }}
           >
@@ -100,6 +134,7 @@ export function TemplateMessage(
           </View>
         ) : isDocument ? (
           <View
+            onPress={header.link ? () => props.onOpenLink?.(header.link ?? "") : undefined}
             style={{
               flexDirection: "row",
               alignItems: "center",
@@ -107,7 +142,9 @@ export function TemplateMessage(
               paddingHorizontal: 11,
               paddingVertical: 8,
               backgroundColor: fill,
+              cursor: header.link ? "pointer" : "default",
             }}
+            hoverStyle={header.link ? { opacity: 0.94 } : undefined}
           >
             <View
               style={{
@@ -123,19 +160,33 @@ export function TemplateMessage(
             >
               <Text style={{ fontSize: 8, fontWeight: "700", color: fg }}>PDF</Text>
             </View>
-            <Text style={{ flex: 1, fontSize: 11.5, color: fg }}>{header.fileName ?? headerLabel(header)}</Text>
+            <Text style={{ flex: 1, fontSize: 11.5, color: fg }}>{header.fileName ?? header.text ?? headerLabel(header)}</Text>
           </View>
         ) : (
           <View
-            style={{ height: 96, backgroundColor: fill, alignItems: "center", justifyContent: "center", gap: 3 }}
+            onPress={header.link ? () => props.onOpenLink?.(header.link ?? "") : undefined}
+            style={{
+              minHeight: 72,
+              paddingHorizontal: 11,
+              paddingVertical: 10,
+              backgroundColor: fill,
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 3,
+              cursor: header.link ? "pointer" : "default",
+            }}
+            hoverStyle={header.link ? { opacity: 0.94 } : undefined}
           >
-            <Text style={{ fontSize: 11, color: sub }}>{headerLabel(header)}</Text>
+            {kind === "video" ? <Text style={{ fontSize: 14 }}>▶</Text> : null}
+            <Text style={{ fontSize: 11, color: sub }}>
+              {`${headerLabel(header)}${header.text ? ` · ${header.text}` : ""}${header.link ? " ↗" : ""}`}
+            </Text>
           </View>
         )
       ) : null}
 
       <View style={{ paddingHorizontal: 11, paddingTop: 9, paddingBottom: 8, gap: 4 }}>
-        {header?.typeString === "text" && header.text ? (
+        {kind === "text" && header?.text ? (
           <Text style={{ fontSize: 13.5, fontWeight: "600", lineHeight: 18, color: fg }}>{header.text}</Text>
         ) : null}
 
@@ -145,7 +196,7 @@ export function TemplateMessage(
 
         {tpl.footer ? <Text style={{ fontSize: 10.5, color: sub, marginTop: 1 }}>{tpl.footer}</Text> : null}
 
-        {offer?.text ? (
+        {offer?.text || offerEnds ? (
           <View
             style={{
               alignSelf: "flex-start",
@@ -156,7 +207,9 @@ export function TemplateMessage(
               backgroundColor: props.mine ? "rgba(255,255,255,0.16)" : "rgba(180,83,9,0.10)",
             }}
           >
-            <Text style={{ fontSize: 9.5, color: props.mine ? fg : p.warn }}>{offer.text}</Text>
+            <Text style={{ fontSize: 9.5, color: props.mine ? fg : p.warn }}>
+              {`${offer?.text ?? t("template.offer")}${offerEnds ? ` · ${tf("template.ends", { time: offerEnds })}` : ""}`}
+            </Text>
           </View>
         ) : null}
       </View>
@@ -265,18 +318,12 @@ function TemplateButtonRow(
       return;
     }
     if (kind === "flow") {
-      const url = b.url ?? props.button.url;
-      if (url) props.onOpenLink?.(url);
+      if (b.url) props.onOpenLink?.(b.url);
       else props.onFlow?.(b.text);
       return;
     }
     if (kind === "copy") {
-      const code = b.code ?? b.text;
-      void Promise.resolve(Clipboard.writeText(code)).catch(() => undefined);
-      copyNotice.set(code);
-      setTimeout(() => {
-        if (copyNotice() === code) copyNotice.set("");
-      }, 1600);
+      copyCode(b);
       return;
     }
     props.onReply?.(b.text);
@@ -298,7 +345,7 @@ function TemplateButtonRow(
       <Text style={{ fontSize: 12.5, fontWeight: "500", color: isLink ? accent : fg }}>
         {kind === "copy" && copyNotice() === (b.code ?? b.text)
           ? `${t("template.copied")} ✓`
-          : kind === "link" || kind === "flow"
+          : isLink
             ? `${b.text} ↗`
             : b.text}
       </Text>
@@ -412,6 +459,7 @@ function CarouselCard(
         {c.subtitle ? (
           <Text style={{ fontSize: 10.5, lineHeight: 14, color: sub }}>{c.subtitle}</Text>
         ) : null}
+        {c.body ? <Text style={{ fontSize: 10.5, lineHeight: 14, color: fg }}>{c.body}</Text> : null}
 
       {c.products && c.products.length > 0 ? (
         <View style={{ marginTop: 3, gap: 2 }}>
@@ -437,6 +485,7 @@ function CarouselCard(
                   onPress={() => {
                     if (kind === "link" || kind === "call") props.onOpenLink?.(hrefOf(button()));
                     else if (kind === "flow") props.onFlow?.(button().text);
+                    else if (kind === "copy") copyCode(button());
                     else props.onReply?.(button().text);
                   }}
                   style={{
@@ -449,8 +498,8 @@ function CarouselCard(
                   }}
                   hoverStyle={{ backgroundColor: fill }}
                 >
-                  <Text style={{ fontSize: 10.5, fontWeight: "500", color: kind === "link" ? p.accent : fg }}>
-                    {kind === "link" ? `${button().text} ↗` : button().text}
+                  <Text style={{ fontSize: 10.5, fontWeight: "500", color: kind === "link" || kind === "call" ? p.accent : fg }}>
+                    {kind === "link" || kind === "call" ? `${button().text} ↗` : button().text}
                   </Text>
                 </View>
               );

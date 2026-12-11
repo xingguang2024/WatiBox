@@ -85,6 +85,24 @@ export const en = {
   "chat.micDenied": "Microphone is off — turn WatiBox on in System Settings › Privacy & Security › Microphone",
   "chat.recordFailed": "Recording failed (needs microphone access)",
   "chat.retry": "Retry",
+  "chat.locationFailed": "Could not open the map",
+
+  // rows the panel cannot draw as themselves, and the cards they get instead
+  "msg.deleted": "This message was deleted",
+  "msg.unsupported": "This message type isn't supported here yet",
+  "msg.contacts": "Contact",
+  "msg.location": "Location",
+  "msg.openMap": "Open in Maps",
+  "msg.agent": "Agent",
+  "msg.note": "Internal note",
+  // what a media row is called when the panel has nothing else to show for it
+  "msg.image": "Photo",
+  "msg.sticker": "Sticker",
+  "msg.video": "Video",
+  "msg.audio": "Audio",
+  "msg.voice": "Voice message",
+  "msg.document": "File",
+  "msg.template": "Template",
 
   // ticket actions
   "actions.title": "Conversation",
@@ -133,6 +151,8 @@ export const en = {
   "template.tax": "Tax",
   "template.total": "Total",
   "template.copied": "Copied",
+  "template.offer": "Limited-time offer",
+  "template.ends": "Ends {time}",
 
   // settings
   "settings.title": "Settings",

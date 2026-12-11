@@ -1,7 +1,8 @@
 // The mapping layer is pure, so it is worth pinning: field shapes here come
 // from an internal API that has no compatibility promise (docs/api-map.md).
 import { expect, test } from "nsh/test";
-import { toChannel, toMessage, toMs } from "./live";
+import { parseLocation, toChannel, toMessage, toMs } from "./live";
+import * as api from "./api";
 import { deriveApiHost, normalizeHost, parseProfile } from "./session";
 
 test("derives the API host from the web app's URL", () => {
@@ -52,7 +53,7 @@ test("maps a conversation row", () => {
 test("maps message status and non-text types", () => {
   expect(toMessage({ id: "m1", text: "hi", status: 4 }).state).toBe("read");
   expect(toMessage({ id: "m2", text: "hi", status: 0 }).state).toBe("failed");
-  expect(toMessage({ id: "m3", type: "image", status: 1 }).text).toBe("[图片]");
+  expect(toMessage({ id: "m3", type: "image", status: 1 }).text).toBe("Photo");
 });
 
 test("keeps a template payload", () => {
@@ -98,4 +99,182 @@ test("maps the timeline's real field names", () => {
 test("falls back to the file name for media", () => {
   const message = toMessage({ id: "m2", type: "document", media: { fileName: "invoice.pdf" } });
   expect(message.text).toContain("invoice.pdf");
+});
+
+test("maps contacts, locations, deleted and unsupported rows", () => {
+  const contacts = toMessage({
+    id: "c1",
+    type: "contacts",
+    contacts: [{ name: { formatted_name: "Marta Reis" }, phones: [{ phone: "+351 21 555 0192" }] }, { name: { first_name: "Pedro", last_name: "Alves" }, phones: [{ phone: "+351 91 555 0117" }] }],
+  });
+  expect(contacts.contacts?.[0].name).toBe("Marta Reis");
+  expect(contacts.contacts?.[0].phones).toEqual(["+351 21 555 0192"]);
+  expect(contacts.contacts?.[1].name).toBe("Pedro Alves");
+  expect(contacts.notice).toBeUndefined();
+
+  // The timeline forwards only the maps URL: the coordinates come out of it.
+  const fromUrl = toMessage({ id: "l1", type: "location", text: "https://www.google.com/maps/search/38.7223,-9.1393" });
+  expect(fromUrl.location?.latitude).toBe(38.7223);
+  expect(fromUrl.location?.longitude).toBe(-9.1393);
+  expect(fromUrl.location?.address).toBeUndefined();
+  const named = toMessage({ id: "l2", type: "location", text: "Lisbon office", location: { latitude: 38.7, longitude: -9.1 } });
+  expect(named.location).toEqual({ latitude: 38.7, longitude: -9.1, address: "Lisbon office" });
+  expect(toMessage({ id: "l3", type: "location", text: "see you at 10,20" }).location).toBeUndefined();
+  expect(toMessage({ id: "l4", text: "see you at 10,20" }).location).toBeUndefined();
+
+  expect(toMessage({ id: "d1", type: "deleted" }).notice).toBe("deleted");
+  expect(toMessage({ id: "d2", text: "x", isDeleted: true }).notice).toBe("deleted");
+  expect(toMessage({ id: "d3", type: "deleted" }).text).toBe("This message was deleted");
+  expect(toMessage({ id: "u1", type: "call", text: "Outbound call" }).notice).toBe("unsupported");
+  expect(toMessage({ id: "u2", type: "ig_story_mention" }).notice).toBe("unsupported");
+  expect(toMessage({ id: "u3", type: "something_new" }).notice).toBe("unsupported");
+  expect(toMessage({ id: "u4", type: "something_new", text: "A poll?" }).notice).toBeUndefined();
+  expect(toMessage({ id: "u5", type: "button", text: "Body text" }).notice).toBeUndefined();
+});
+
+test("reads coordinates only out of a plausible pair", () => {
+  expect(parseLocation("https://www.google.com/maps/search/38.7223,-9.1393")).toEqual({ latitude: 38.7223, longitude: -9.1393 });
+  expect(parseLocation("Call 555,1234")).toBeUndefined();
+  expect(parseLocation("no numbers here")).toBeUndefined();
+});
+
+test("maps everyone's reactions and tells ours from the rest", () => {
+  const reactions = [
+    { emoji: "👍", from: "5511999990000", isOwner: false, time: "1796381958" },
+    { emoji: "❤️", from: "Me@Wati.io", isOwner: true, time: "1796381958" },
+    { emoji: "", from: "x@wati.io", isOwner: true, time: "1796381958" },
+  ];
+  const anonymous = toMessage({ id: "r1", text: "hi", reactions });
+  expect(anonymous.reactions?.map((r) => r.emoji)).toEqual(["👍", "❤️"]);
+  expect(anonymous.reactions?.[0].operator).toBe(false);
+  expect(anonymous.reactions?.[0].mine).toBe(false);
+  expect(anonymous.reaction).toBeUndefined();
+
+  api.setSession({ host: "https://api.wati.io", tenantId: "1", token: "t", email: "me@wati.io", savedAt: 0 });
+  try {
+    const mine = toMessage({ id: "r2", text: "hi", reactions });
+    expect(mine.reactions?.[1].mine).toBe(true);
+    expect(mine.reaction).toBe("❤️");
+  } finally {
+    api.setSession(null);
+  }
+});
+
+test("maps what a reply answers", () => {
+  const reply = toMessage({
+    id: "q1",
+    text: "Perfect",
+    owner: false,
+    replySourceMessage: { text: "We do — you can route", owner: true, operatorName: "Ravi Patel", type: "text" },
+  });
+  expect(reply.quoted).toEqual({ author: "Ravi Patel", text: "We do — you can route", mine: true });
+  expect(toMessage({ id: "q2", text: "ok", replySourceMessage: { type: "deleted" } }).quoted?.text).toBe("This message was deleted");
+  expect(toMessage({ id: "q3", text: "ok", replySourceMessage: { type: "image" } }).quoted?.text).toBe("Photo");
+  expect(toMessage({ id: "q4", text: "ok" }).quoted).toBeUndefined();
+});
+
+test("maps a template event in the timeline's wire shape", () => {
+  const message = toMessage({
+    id: "b1",
+    eventType: "broadcastMessage",
+    finalText: "Hi Ana",
+    statusString: "SENT",
+    timestamp: "1796381958",
+    limitedTimeOfferExpirationTime: "2026-12-12T00:00:00Z",
+    template: {
+      elementName: "upsell",
+      header: { type: 2, link: "https://cdn.example/x.png" },
+      body: "Hi Ana",
+      footer: "Clare",
+      buttons: [
+        { type: "quick_reply", parameter: { text: "Falar com o time" } },
+        { type: "call", parameter: { text: "Ligar", phoneNumber: "+55 11 9999" } },
+        { type: "copy_offer_code", parameter: { text: "Copiar cupom", copyOfferCode: "CLARE12" } },
+        { type: "flow", parameter: { text: "Pagar", flowId: "flow-1" } },
+      ],
+      carouselCards: [
+        { header: { type: 1, text: "Look 01" }, body: "Linen, sand", buttons: [{ type: "url", parameter: { text: "Open", url: "https://wati.io" } }] },
+      ],
+    },
+  });
+
+  // Always ours, with the rendered copy, like the web inbox draws it.
+  expect(message.mine).toBe(true);
+  expect(message.text).toBe("Hi Ana");
+  expect(message.state).toBe("sent");
+  expect(message.template?.name).toBe("upsell");
+  expect(message.template?.header?.typeString).toBe("image");
+  expect(message.template?.buttons?.map((b) => b.subType)).toEqual(["quick_reply", "call", "copy_offer_code", "flow"]);
+  expect(message.template?.buttons?.[1].phoneNumber).toBe("+55 11 9999");
+  expect(message.template?.buttons?.[2].code).toBe("CLARE12");
+  expect(message.template?.buttons?.[3].flowId).toBe("flow-1");
+  expect(message.template?.carouselCards?.[0].title).toBe("Look 01");
+  expect(message.template?.carouselCards?.[0].body).toBe("Linen, sand");
+  expect(message.template?.carouselCards?.[0].buttons?.[0].url).toBe("https://wati.io");
+  expect(message.template?.limitedTimeOffer?.expiresAt).toBe(Date.parse("2026-12-12T00:00:00Z"));
+
+  const offered = toMessage({
+    id: "b2",
+    eventType: "broadcastMessage",
+    template: { body: "x", limitedTimeOffer: { text: "12% off", hasExpiration: true, expirationTime: "2026-12-13T08:00:00Z" } },
+  });
+  expect(offered.template?.limitedTimeOffer).toEqual({ text: "12% off", expiresAt: Date.parse("2026-12-13T08:00:00Z") });
+  // An unset .NET DateTime (year 1) is not an expiry.
+  expect(toMessage({ id: "b3", template: { body: "x" }, limitedTimeOfferExpirationTime: "0001-01-01T00:00:00" }).template?.limitedTimeOffer).toBeUndefined();
+});
+
+test("reads the media handle, the header link and the offer's end", () => {
+  const named = toMessage({ id: "d1", type: "document", data: "/invoice.pdf", media: { size: 12 } });
+  expect(named.file?.name).toBe("invoice.pdf");
+  expect(named.file?.fileName).toBe("invoice.pdf");
+  const pictured = toMessage({ id: "i1", type: "image", data: "https://cdn.example/pic.jpg" });
+  expect(pictured.image?.uri).toBe("https://cdn.example/pic.jpg");
+  expect(pictured.image?.fileName).toBeUndefined();
+
+  const header = toMessage({
+    id: "b1",
+    eventType: "broadcastMessage",
+    mediaHeaderLink: "https://cdn.example/header.png",
+    template: { body: "x", header: { type: 2, mediaFromPC: "header.png" } },
+  });
+  expect(header.template?.header?.link).toBe("https://cdn.example/header.png");
+  // Without a resolved link the header's own name is what the file endpoints take.
+  const unnamed = toMessage({ id: "b2", eventType: "broadcastMessage", template: { body: "x", header: { type: 2, mediaFromPC: "header.png" } } });
+  expect(unnamed.template?.header?.link).toBeUndefined();
+  expect(unnamed.template?.header?.fileName).toBe("header.png");
+  expect(unnamed.template?.header?.typeString).toBe("image");
+  // `hasExpiration: false` is an offer with no end; a custom one is the event's.
+  const endless = toMessage({ id: "b3", template: { body: "x", limitedTimeOffer: { text: "x", hasExpiration: false, expirationTime: "2026-12-13T08:00:00Z" } } });
+  expect(endless.template?.limitedTimeOffer).toEqual({ text: "x", expiresAt: undefined });
+  const custom = toMessage({
+    id: "b4",
+    template: { body: "x", limitedTimeOffer: { text: "x", expirationTime: "2026-12-13T08:00:00Z" } },
+    limitedTimeOfferIsCustom: true,
+    limitedTimeOfferExpirationTime: "2026-12-20T08:00:00Z",
+  });
+  expect(custom.template?.limitedTimeOffer?.expiresAt).toBe(Date.parse("2026-12-20T08:00:00Z"));
+});
+
+test("ticket events and private notes are system rows, not messages", () => {
+  const event = toMessage({ id: "t1", eventType: "ticket", eventDescription: "Ticket assigned to Ravi Patel", created: "1796381958" });
+  expect(event.kind).toBe("event");
+  expect(event.text).toBe("Ticket assigned to Ravi Patel");
+  expect(event.mine).toBe(false);
+  const note = toMessage({
+    id: "n1",
+    eventType: "privateNote",
+    text: "Ping @op:42 about the discount",
+    displayText: "Ping @Ravi about the discount",
+    authorName: "Ana Duarte",
+    created: "1796381958",
+  });
+  expect(note.kind).toBe("note");
+  expect(note.text).toBe("Ping @Ravi about the discount");
+  expect(note.author).toBe("Ana Duarte");
+
+  // Text keeps a row the panel cannot draw readable; nothing to show is "unsupported".
+  expect(toMessage({ id: "r1", type: "rcs_broadcast", text: "Your code is 1234" }).notice).toBeUndefined();
+  expect(toMessage({ id: "o1", type: "order" }).notice).toBe("unsupported");
+  expect(toMessage({ id: "l5", type: "location", text: "https://maps.google.com/?q=38.7223%2C-9.1393" }).location).toEqual({ latitude: 38.7223, longitude: -9.1393 });
+  expect(toMessage({ id: "l6", type: "location", text: "38.7223,-9.1393" }).location).toEqual({ latitude: 38.7223, longitude: -9.1393 });
 });

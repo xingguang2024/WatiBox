@@ -69,6 +69,31 @@ export interface MessageRow {
   timestamp?: string;
   statusString?: string;
   eventType?: string;
+  /** A `broadcastMessage` (template) event carries its rendered copy here, not in `text`. */
+  finalText?: string;
+  /** Shared contacts (`type: contacts`), in WhatsApp's snake_case shape. */
+  contacts?: unknown;
+  /** `type: location`: the timeline forwards only the maps URL in `text`. */
+  location?: { latitude?: number; longitude?: number } | null;
+  /** Everyone's reactions: `{ from, isOwner, emoji, time }`. */
+  reactions?: unknown;
+  /** The message this one answers, in the event shape. */
+  replySourceMessage?: unknown;
+  isDeleted?: boolean;
+  operatorName?: string;
+  /** A template event's limited-time offer expiry, when it carries one. */
+  limitedTimeOfferExpirationTime?: string | number;
+  /** Whether the expiry is the event's own (the web's `limitedTimeOfferIsCustom`). */
+  limitedTimeOfferIsCustom?: boolean;
+  /** The event's resolved header media URL (the web's first choice for a template picture). */
+  mediaHeaderLink?: string;
+  /** The media handle the web reads: `/name` on the server, a URL for a channel's picture. */
+  data?: string;
+  /** A ticket event's copy (`eventType: ticket`). */
+  eventDescription?: string;
+  /** A private note (`eventType: privateNote`): its copy with names, and its author. */
+  displayText?: string;
+  authorName?: string;
   media?: {
     fileName?: string;
     mimeType?: string;

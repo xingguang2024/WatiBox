@@ -268,7 +268,61 @@ export function seed(): Channel[] {
     windowClosesAt: now + 24 * HOUR,
     messages: [
       msg("w1", "Hi, do you support multiple WhatsApp numbers?", now - 30 * MIN, false),
-      msg("w2", "We do — you can route each number to its own team.", now - 28 * MIN, true, "delivered"),
+      // Our answer, quoting the question: the quote block sits above the reply.
+      {
+        ...msg("w2", "We do — you can route each number to its own team.", now - 28 * MIN, true, "delivered"),
+        quoted: { text: "Hi, do you support multiple WhatsApp numbers?" },
+      },
+      // A ticket event and a private note: system rows, from neither side of the chat.
+      { id: "w2a", text: "Ravi Patel assigned the conversation to themselves", at: now - 27 * MIN, mine: false, kind: "event" },
+      { id: "w2c", text: "Can you confirm the Growth discount before I reply?", at: now - 26.5 * MIN, mine: false, kind: "note", author: "Ravi Patel" },
+      tpl(
+        "w3",
+        now - 26 * MIN,
+        true,
+        {
+          header: { typeString: "image", link: studio.url },
+          body: "Here's the setup guide — the first page covers adding a second number.",
+          footer: "Clare AI · Support",
+          buttons: [
+            { text: "Call support", subType: "CALL", phoneNumber: "+1 415 555 0100" },
+            { text: "Copy welcome code", subType: "COPY_OFFER_CODE", code: "WELCOME10" },
+            { text: "Talk to sales", subType: "QUICK_REPLY" },
+          ],
+        },
+        "read",
+      ),
+      tpl("w4", now - 24 * MIN, true, {
+        header: { typeString: "text", text: "Plans" },
+        body: "Pick the plan that fits — tap one to see the details.",
+        footer: "Clare AI · Pricing",
+        limitedTimeOffer: { text: "20% off the first year" },
+        carouselCards: [
+          { title: "Starter", body: "1 number · 2 agents", imageUrl: linen.url, buttons: [{ text: "Choose Starter", subType: "QUICK_REPLY" }] },
+          { title: "Growth", body: "3 numbers · 10 agents", imageUrl: wool.url, buttons: [{ text: "Choose Growth", subType: "QUICK_REPLY" }] },
+        ],
+      }),
+      msg("w5", "Our office, in case you want to drop by:", now - 20 * MIN, false),
+      { ...msg("w5b", "", now - 20 * MIN, false), location: { latitude: 38.7223, longitude: -9.1393, address: "Rua da Prata 80, Lisbon" } },
+      {
+        ...msg("w6", "", now - 18 * MIN, false),
+        contacts: [
+          { name: "Marta Reis", phones: ["+351 21 555 0192"] },
+          { name: "Pedro Alves", phones: ["+351 91 555 0117"] },
+        ],
+      },
+      // The customer's reply to ours, with a reaction from us and one from a teammate.
+      {
+        ...msg("w7", "Perfect, that's what we needed 🙌", now - 16 * MIN, false),
+        quoted: { author: "Ravi Patel", text: "We do — you can route each number to its own team.", mine: true },
+        reactions: [
+          { emoji: "❤️", operator: true, mine: true },
+          { emoji: "👍", operator: true, mine: false },
+        ],
+      },
+      { ...msg("w8", "This message was deleted", now - 14 * MIN, false), notice: "deleted" },
+      // A call: the web inbox links it into its call log, which this panel has no page for.
+      { ...msg("w9", "Incoming call", now - 12 * MIN, false), notice: "unsupported" },
     ],
   };
 

@@ -5,7 +5,7 @@
 // contract (docs/api-map.md), so a missing or renamed field degrades to a
 // placeholder instead of throwing.
 
-import { t } from "./i18n";
+import { t, type Key } from "./i18n";
 import { signal } from "nsh";
 import * as api from "./api";
 import { TimeoutError, UnauthorizedError } from "./api";
@@ -34,23 +34,34 @@ import type { VoiceTake } from "./voice";
 import { remember, uriOf } from "./media";
 import { mimeFor } from "./files";
 import { CHANNEL_LABEL } from "./types";
-import type { Channel, ChannelType, ChatStatus, Message, MessageState, TemplateData } from "./types";
+import type {
+  Channel,
+  ChannelType,
+  ChatStatus,
+  ContactShare,
+  LocationShare,
+  Message,
+  MessageState,
+  Quoted,
+  Reaction,
+  TemplateCard,
+  TemplateData,
+} from "./types";
 
 const HOUR = 60 * 60_000;
 
-const TYPE_LABEL: Record<string, string> = {
-  image: "[图片]",
-  sticker: "[贴纸]",
-  video: "[视频]",
-  audio: "[音频]",
-  voice: "[语音]",
-  document: "[文件]",
-  location: "[位置]",
-  contacts: "[联系人]",
-  template: "[模板]",
-  broadcast: "[模板]",
-  interactive: "[按钮消息]",
-  call: "[通话]",
+/** What a media row is called when the panel has nothing else to show for it. */
+const TYPE_LABEL: Record<string, Key> = {
+  image: "msg.image",
+  sticker: "msg.sticker",
+  video: "msg.video",
+  audio: "msg.audio",
+  voice: "msg.voice",
+  document: "msg.document",
+  location: "msg.location",
+  contacts: "msg.contacts",
+  template: "msg.template",
+  broadcast: "msg.template",
 };
 
 export function toMs(value?: string | number | null): number | undefined {
@@ -130,7 +141,8 @@ export function toChannel(row: api.ConversationRow): Channel {
 
   const preview: Message = {
     id: `preview_${id}`,
-    text: (row.text ?? "").trim() || TYPE_LABEL[row.type ?? ""] || "…",
+    text: (row.text ?? "").trim() || labelFor(row.type) || "…",
+
     at: lastAt,
     mine: false,
   };
@@ -158,29 +170,48 @@ export function toMessage(row: api.MessageRow): Message {
   // The timeline sends `timestamp` (seconds) and `owner`; older payloads used
   // `time` / `isOwner`, and ext/v3 uses `created` / `final_text`.
   const at = toMs(row.timestamp) ?? toMs(row.time) ?? toMs(row.created) ?? Date.now();
-  const template = toTemplate(row.template);
-  const body = (row.text ?? "").trim() || template?.body?.trim() || "";
+  const id = String(row.id ?? row.localMessageId ?? `m_${at}`);
+  // A ticket event or a private note belongs to neither side of the chat.
+  const event = toEventRow(row, id, at);
+  if (event) return event;
+
+  const template = toTemplate(row.template, row);
+  // A template is a `broadcastMessage` event: it carries no `type` or `owner`
+  // (the web inbox always draws it on the right) and its rendered copy is
+  // `finalText`, not `text`.
+  const broadcast = row.eventType === "broadcastMessage";
   const kind = (row.type ?? "").toLowerCase();
   const media = row.media ?? undefined;
-  const fileName = media?.fileName ?? undefined;
+  // The timeline names the bytes in `media.fileName`; some rows only in `data`
+  // (the web's handle: `/name` on the server, a URL for a channel's picture).
+  const handle = mediaHandle(row.data);
+  const fileName = media?.fileName ?? handle?.name;
+  const uri = handle?.uri;
+  const label = labelFor(row.type);
   const fallback = fileName
-    ? `${TYPE_LABEL[row.type ?? ""] ?? "[附件]"} · ${fileName}`
-    : TYPE_LABEL[row.type ?? ""] || "[消息]";
+    ? `${label ?? t("template.attachment")} · ${fileName}`
+    : label || t("msg.unsupported");
+  const notice = toNotice(kind, row);
+  const body =
+    (row.text ?? "").trim() ||
+    (broadcast ? (row.finalText ?? "").trim() : "") ||
+    template?.body?.trim() ||
+    (notice === "deleted" ? t("msg.deleted") : notice === "unsupported" ? t("msg.unsupported") : fallback);
 
-  return {
-    id: String(row.id ?? row.localMessageId ?? `m_${at}`),
-    text: body || fallback,
+  const message: Message = {
+    id,
+    text: body,
     at,
-    mine: row.owner === true || row.isOwner === true,
+    mine: broadcast || row.owner === true || row.isOwner === true,
     state: toMessageState(row.statusString ?? row.status),
     kind: "text",
     template,
-    // The timeline only names the bytes (`media.fileName`); the file endpoints
-    // take that name, so the card fetches them the first time it is opened.
+    // The file endpoints take the server's name, so a card fetches the bytes
+    // the first time it is opened; a URL (a channel's picture) shows at once.
     voice: isVoiceKind(kind)
-      ? { seconds: media?.duration ?? 0, size: media?.size ?? 0, fileName }
+      ? { seconds: media?.duration ?? 0, size: media?.size ?? 0, fileName, uri }
       : undefined,
-    image: isImageKind(kind) ? { fileName } : undefined,
+    image: isImageKind(kind) ? { fileName, uri } : undefined,
     file: isFileKind(kind)
       ? {
           name: fileName ?? row.text?.trim() ?? "attachment",
@@ -190,6 +221,125 @@ export function toMessage(row: api.MessageRow): Message {
         }
       : undefined,
   };
+
+  if (notice) message.notice = notice;
+  const contacts = toContacts(kind, row.contacts);
+  if (contacts) message.contacts = contacts;
+  const location = toLocation(kind, row);
+  if (location) message.location = location;
+  const reactions = toReactions(row.reactions);
+  if (reactions) {
+    message.reactions = reactions;
+    const own = reactions.find((r) => r.mine);
+    if (own) message.reaction = own.emoji;
+  }
+  const quoted = toQuoted(row.replySourceMessage);
+  if (quoted) message.quoted = quoted;
+  return message;
+}
+
+/**
+ * Rows of the timeline that are not a message from either side: a ticket event
+ * (`eventType: ticket`, the web's centred status line) and a private note
+ * (`eventType: privateNote`, team-only). Drawn as messages they would read as
+ * something the customer said.
+ */
+function toEventRow(row: api.MessageRow, id: string, at: number): Message | undefined {
+  if (row.eventType === "ticket") {
+    const text = (row.eventDescription ?? "").trim();
+    return text ? { id, text, at, mine: false, kind: "event" } : undefined;
+  }
+  if (row.eventType === "privateNote") {
+    // `text` keeps `@op:{id}` tags; `displayText` has the names.
+    const text = (row.displayText ?? "").trim() || (row.text ?? "").trim();
+    return text
+      ? { id, text, at, mine: false, kind: "note", author: str(row.authorName).trim() || undefined }
+      : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * The web's media handle: a URL or a data URL shows as it is, the rest is the
+ * server's name for the bytes (the web strips the leading slash too).
+ */
+function mediaHandle(data: unknown): { name?: string; uri?: string } | undefined {
+  if (typeof data !== "string") return undefined;
+  const value = data.trim();
+  if (!value) return undefined;
+  if (asUri(value)) return { uri: value };
+  const name = value.replace(/^\//, "");
+  return name ? { name } : undefined;
+}
+
+/** The value when it carries a URL scheme (`https:`, `asset:`, `file:`, `data:`). */
+function asUri(value: unknown): string | undefined {
+  const text = str(value).trim();
+  return /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : undefined;
+}
+
+/**
+ * Types the panel shows as a notice instead of content. The web inbox draws
+ * each of them with a piece this panel does not have: `call` and its
+ * permission request / reply (MessageCall.tsx: direction, duration, a link
+ * into the call log), the `ig_*` shares and mentions (StoryMedia and the
+ * account's display id), `tiktok_post_share` (an embed of the post). Their
+ * `text` is a post URL or nothing, so a text bubble would not help.
+ */
+const UNSUPPORTED_TYPES = new Set([
+  "call",
+  "call_permission_request",
+  "call_permission_reply",
+  "ig_post_share",
+  "ig_reel_share",
+  "ig_story_mention",
+  "ig_story_reply",
+  "ig_ad_share",
+  "tiktok_post_share",
+  "unsupported",
+]);
+
+/** The types the panel draws as themselves; any other row needs text or media to show. */
+const DRAWN_TYPES = new Set([
+  "text",
+  "image",
+  "sticker",
+  "video",
+  "audio",
+  "voice",
+  "document",
+  "template",
+  "broadcast",
+  "contacts",
+  "location",
+]);
+
+function toNotice(kind: string, row: api.MessageRow): Message["notice"] {
+  if (kind === "deleted" || row.isDeleted === true) return "deleted";
+  if (UNSUPPORTED_TYPES.has(kind)) return "unsupported";
+  if (DRAWN_TYPES.has(kind)) return undefined;
+  // Anything else is "unsupported" unless it has something to show: a
+  // commerce row (`order`, `product`, …) whose details the web draws from
+  // `orderDetailsViewModel` / `messageProducts`, an RCS template's rich card,
+  // an event shape we do not know. Text stays readable as a text bubble.
+  const shown =
+    (row.text ?? "").trim() ||
+    (row.finalText ?? "").trim() ||
+    row.template ||
+    row.media ||
+    row.contacts ||
+    row.location ||
+    mediaHandle(row.data);
+  return shown ? undefined : "unsupported";
+}
+
+/** What a row is called when the panel has nothing else to show for it; the notices are translated. */
+function labelFor(type?: string): string | undefined {
+  const kind = (type ?? "").toLowerCase();
+  if (kind === "deleted") return t("msg.deleted");
+  if (kind === "unsupported" || UNSUPPORTED_TYPES.has(kind)) return t("msg.unsupported");
+  const key = TYPE_LABEL[kind];
+  return key ? t(key) : undefined;
 }
 
 /** A voice note (`voice`) or an audio file WhatsApp calls `audio`. */
@@ -205,15 +355,134 @@ function isFileKind(kind: string): boolean {
   return kind === "document" || kind === "video";
 }
 
+/**
+ * A reaction is stored as a `reaction` row of its own as well (one per
+ * send, WebhookService.SendReaction); the emoji is shown on the message it
+ * answers, so the row itself would repeat it as a bare bubble.
+ */
+function isThreadRow(row: api.MessageRow): boolean {
+  return (row.type ?? "").toLowerCase() !== "reaction";
+}
+
+/**
+ * `contacts[]` is WhatsApp's shape (`WhatsappContacts`): `name.formatted_name`
+ * (or `formattedName` from the view model) and `phones[].phone`.
+ */
+function toContacts(kind: string, raw: unknown): ContactShare[] | undefined {
+  if (kind !== "contacts" || !Array.isArray(raw)) return undefined;
+  const out: ContactShare[] = [];
+  for (const item of raw) {
+    const contact = asRecord(item);
+    if (!contact) continue;
+    const name = asRecord(contact.name);
+    const phones = Array.isArray(contact.phones)
+      ? contact.phones.map((phone) => str(asRecord(phone)?.phone).trim()).filter(Boolean)
+      : [];
+    const formatted =
+      str(name?.formatted_name).trim() ||
+      str(name?.formattedName).trim() ||
+      [str(name?.first_name).trim(), str(name?.last_name).trim()].filter(Boolean).join(" ");
+    if (!formatted && phones.length === 0) continue;
+    out.push({ name: formatted || undefined, phones });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/**
+ * A shared location. The server keeps `location: { latitude, longitude }` and
+ * writes a Google Maps URL into `text`; the timeline view model forwards only
+ * the text (`MessageService.ConvertDataField`), so the coordinates are read
+ * back out of that URL. A `text` that is not a URL is the place's name.
+ */
+function toLocation(kind: string, row: api.MessageRow): LocationShare | undefined {
+  if (kind !== "location" && !row.location) return undefined;
+  const text = (row.text ?? "").trim();
+  const raw = row.location;
+  const latitude = raw?.latitude == null ? NaN : Number(raw.latitude);
+  const longitude = raw?.longitude == null ? NaN : Number(raw.longitude);
+  const fromFields = inRange(latitude, longitude) ? { latitude, longitude } : parseLocation(text);
+  if (!fromFields) return undefined;
+  const address = asUri(text) || parseLocation(text) ? undefined : text || undefined;
+  return { ...fromFields, address };
+}
+
+/** `lat,lng` out of a maps URL or a bare pair; only called for location rows. */
+export function parseLocation(text: string): { latitude: number; longitude: number } | undefined {
+  // Only a URL, or a message that is nothing but the pair: "see you at 10,20"
+  // is prose, not a place. A URL may encode the comma.
+  const value = text.trim();
+  const pair = /(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)/;
+  const match = asUri(value)
+    ? pair.exec(value.replace(/%2C/gi, ","))
+    : /^\s*(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(value);
+  if (!match) return undefined;
+  const latitude = Number(match[1]);
+  const longitude = Number(match[2]);
+  return inRange(latitude, longitude) ? { latitude, longitude } : undefined;
+}
+
+function inRange(latitude: number, longitude: number): boolean {
+  return (
+    Number.isFinite(latitude) &&
+    Number.isFinite(longitude) &&
+    Math.abs(latitude) <= 90 &&
+    Math.abs(longitude) <= 180
+  );
+}
+
+/**
+ * `reactions[]: { from, isOwner, emoji, time }`, one entry per reactor (the
+ * server keys them by `from`). `from` is the operator's email on the business
+ * side (ours is the session's) or the contact's number; an empty emoji is a
+ * removal.
+ */
+function toReactions(raw: unknown): Reaction[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const me = api.currentSession()?.email?.toLowerCase();
+  const out: Reaction[] = [];
+  for (const item of raw) {
+    const reaction = asRecord(item);
+    const emoji = str(reaction?.emoji).trim();
+    if (!emoji) continue;
+    const from = str(reaction?.from);
+    out.push({
+      emoji,
+      operator: reaction?.isOwner === true,
+      mine: Boolean(me && from) && from.toLowerCase() === me,
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/**
+ * What a reply answers (`replySourceMessage`, the web's `renderContext`). A
+ * deleted source has no text, so it says so; a media source without a
+ * caption is named by its type.
+ */
+function toQuoted(raw: unknown): Quoted | undefined {
+  const source = asRecord(raw);
+  if (!source) return undefined;
+  const type = str(source.type);
+  const text =
+    type.toLowerCase() === "deleted" || source.isDeleted === true
+      ? t("msg.deleted")
+      : str(source.text).trim() || str(source.finalText).trim() || labelFor(type) || t("msg.unsupported");
+  return {
+    author: str(source.operatorName).trim() || undefined,
+    text,
+    mine: source.owner === true || source.isOwner === true,
+  };
+}
+
 /** The template payload is an internal shape; keep only what the card draws. */
-function toTemplate(raw: unknown): TemplateData | undefined {
+function toTemplate(raw: unknown, row?: api.MessageRow): TemplateData | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const source = raw as Record<string, unknown>;
   const body = typeof source.body === "string" ? source.body : undefined;
-  const header = source.header as TemplateData["header"] | undefined;
-  const buttons = Array.isArray(source.buttons) ? (source.buttons as TemplateData["buttons"]) : undefined;
+  const header = toTemplateHeader(source.header, row?.mediaHeaderLink);
+  const buttons = toTemplateButtons(source.buttons);
   const carousel = Array.isArray(source.carouselCards)
-    ? (source.carouselCards as TemplateData["carouselCards"])
+    ? source.carouselCards.map(toTemplateCard).filter((card): card is TemplateCard => card !== undefined)
     : undefined;
   const products = Array.isArray(source.products)
     ? (source.products as TemplateData["products"])
@@ -225,14 +494,17 @@ function toTemplate(raw: unknown): TemplateData | undefined {
     : isObject(source.orderDetails)
       ? (source.orderDetails as TemplateData["order"])
       : undefined;
-  const offer = isObject(source.limitedTimeOffer)
-    ? (source.limitedTimeOffer as TemplateData["limitedTimeOffer"])
-    : undefined;
+  // The offer sits on the template; its expiry is the template's own, or the
+  // event's when the sender chose a custom one.
+  const offer = asRecord(source.limitedTimeOffer);
+  const offerText = str(offer?.text).trim() || undefined;
+  const expiresAt = offerExpiry(offer, row);
+  const limitedTimeOffer = offerText || expiresAt ? { text: offerText, expiresAt } : undefined;
 
   if (!body && !header && !buttons && !carousel && !products && !order) return undefined;
 
   return {
-    name: typeof source.name === "string" ? source.name : undefined,
+    name: typeof source.name === "string" ? source.name : str(source.elementName) || undefined,
     header,
     body,
     footer: typeof source.footer === "string" ? source.footer : undefined,
@@ -240,13 +512,115 @@ function toTemplate(raw: unknown): TemplateData | undefined {
     carouselCards: carousel,
     products,
     order,
-    limitedTimeOffer: offer,
+    limitedTimeOffer,
     flow: isObject(source.flow) ? (source.flow as TemplateData["flow"]) : undefined,
   };
 }
 
+/** The event's own expiry, when it is set (an unset `DateTime` is year 1). */
+/**
+ * When the offer ends: the template's own `expirationTime`, or the event's
+ * `limitedTimeOfferExpirationTime` when the sender set a custom one (the web's
+ * `limitedTimeOfferIsCustom`). `hasExpiration: false` is an offer with no end;
+ * an unset .NET DateTime (year 1) is not an expiry either.
+ */
+function offerExpiry(offer: Record<string, unknown> | undefined, row?: api.MessageRow): number | undefined {
+  if (offer?.hasExpiration === false) return undefined;
+  const own = timeValue(offer?.expiresAt) ?? timeValue(offer?.expirationTime);
+  const raw = row?.limitedTimeOfferIsCustom === true ? row.limitedTimeOfferExpirationTime : (own ?? row?.limitedTimeOfferExpirationTime);
+  const at = toMs(raw);
+  return at !== undefined && at > 0 ? at : undefined;
+}
+
+/** `HeaderMessageTemplateComponentType`: none, text, image, video, document. */
+const TEMPLATE_HEADER_BY_CODE: Record<number, string> = { 1: "text", 2: "image", 3: "video", 4: "document" };
+
+/** `HeaderMessageTemplateComponent`: `type` is numeric, `typeString` its name. */
+function toTemplateHeader(raw: unknown, mediaHeaderLink?: unknown): TemplateData["header"] | undefined {
+  const header = asRecord(raw);
+  if (!header) return undefined;
+  const code = Number(header.type);
+  const typeString =
+    str(header.typeString).toLowerCase() ||
+    str(header.headerTypeString).toLowerCase() ||
+    (Number.isFinite(code) ? TEMPLATE_HEADER_BY_CODE[code] || "" : "");
+  // The event's resolved link comes first (the web's `mediaHeaderLink`), then
+  // the header's own. A value without a URL scheme is the server's name for
+  // the bytes, which the file endpoints take.
+  const link = asUri(mediaHeaderLink) ?? asUri(header.link) ?? asUri(header.mediaFromPC);
+  const text = str(header.text).trim() || undefined;
+  const fileName =
+    str(header.fileName).trim() ||
+    (link ? undefined : str(header.mediaFromPC).trim() || str(header.link).trim()) ||
+    undefined;
+  if (!typeString && !link && !text && !fileName) return undefined;
+  return {
+    type: typeof header.type === "number" || typeof header.type === "string" ? header.type : undefined,
+    typeString: typeString || undefined,
+    text,
+    link,
+    fileName,
+  };
+}
+
+/**
+ * `ButtonMessageTemplateComponent`: the subtype is `type` (`quick_reply`,
+ * `url`, `call`, `copy_code`, `copy_offer_code`, `flow`, …) and what the
+ * button shows and where it goes sit in `parameter`. The template API
+ * flattens the same button into `subType` / `text` / `url`, so both are read.
+ */
+function toTemplateButtons(raw: unknown): TemplateData["buttons"] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: TemplateData["buttons"] = [];
+  for (const item of raw) {
+    const button = asRecord(item);
+    if (!button) continue;
+    const parameter = asRecord(button.parameter) ?? {};
+    const text = str(button.text).trim() || str(parameter.text).trim();
+    if (!text) continue;
+    out.push({
+      type: typeof button.type === "number" || typeof button.type === "string" ? button.type : undefined,
+      subType: str(button.subType) || str(button.type) || undefined,
+      text,
+      url: str(button.url).trim() || str(parameter.url).trim() || undefined,
+      phoneNumber: str(button.phoneNumber).trim() || str(parameter.phoneNumber).trim() || undefined,
+      code: str(button.code).trim() || str(parameter.copyOfferCode).trim() || undefined,
+      flowId: str(button.flowId).trim() || str(parameter.flowId).trim() || undefined,
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/** A carousel card is a header, a body and buttons of its own. */
+function toTemplateCard(raw: unknown): TemplateCard | undefined {
+  const card = asRecord(raw);
+  if (!card) return undefined;
+  const header = toTemplateHeader(card.header);
+  const title = str(card.title).trim() || header?.text || undefined;
+  const imageUrl = str(card.imageUrl).trim() || header?.link || undefined;
+  const body = str(card.body).trim() || undefined;
+  const buttons = toTemplateButtons(card.buttons);
+  const products = Array.isArray(card.products) ? (card.products as TemplateData["products"]) : undefined;
+  if (!title && !imageUrl && !body && !buttons && !products) return undefined;
+  return { title, subtitle: str(card.subtitle).trim() || undefined, imageUrl, body, buttons, products };
+}
+
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return isObject(value) ? value : undefined;
+}
+
+/** A wire value `toMs` takes, or undefined. */
+function timeValue(value: unknown): string | number | undefined {
+  return typeof value === "string" || typeof value === "number" ? value : undefined;
+}
+
+function str(value: unknown): string {
+  return typeof value === "string" ? value : typeof value === "number" && Number.isFinite(value) ? String(value) : "";
 }
 
 async function withAuth<T>(fn: () => Promise<T>): Promise<T> {
@@ -281,6 +655,8 @@ const LIVE_EVENTS = new Set([
   "TagListUpdated",
   "PrivateNoteCreated",
   "privateNoteCreated",
+  // A reaction on the open thread (ours or anyone's): the thread re-reads it.
+  "sendReaction",
 ]);
 
 let refreshTimer: number | undefined;
@@ -412,7 +788,7 @@ export async function openThread(channelId: string): Promise<void> {
   const res = await withAuth(() => api.listMessages(channelId, undefined, 40));
   const payload = res.result;
   const rows = Array.isArray(payload) ? payload : (payload?.items ?? []);
-  const messages = rows.map(toMessage).sort((a, b) => a.at - b.at);
+  const messages = rows.filter(isThreadRow).map(toMessage).sort((a, b) => a.at - b.at);
   setMessages(channelId, messages);
   patchChannel(channelId, (c) => ({ ...c, unread: 0 }));
   // A full first page means there is probably another one behind it.
@@ -788,7 +1164,7 @@ export async function loadOlder(): Promise<void> {
     const res = await withAuth(() => api.listMessages(channel.id, first.id, 30));
     const payload = res.result;
     const rows = Array.isArray(payload) ? payload : (payload?.items ?? []);
-    const older = rows.map(toMessage).filter((m) => !channel.messages.some((c) => c.id === m.id));
+    const older = rows.filter(isThreadRow).map(toMessage).filter((m) => !channel.messages.some((c) => c.id === m.id));
     hasOlder.set(older.length >= 30);
 
     if (older.length > 0) {
@@ -891,7 +1267,13 @@ export async function reactTo(messageId: string, emoji: string): Promise<void> {
   const apply = (value: string): void =>
     patchChannel(channel.id, (c) => ({
       ...c,
-      messages: c.messages.map((m) => (m.id === messageId ? { ...m, reaction: value || undefined } : m)),
+      messages: c.messages.map((m) => {
+        if (m.id !== messageId) return m;
+        // Ours is replaced (the server keys reactions by `from`); the rest stay.
+        const others = (m.reactions ?? []).filter((r) => !r.mine);
+        const reactions = value ? [...others, { emoji: value, operator: true, mine: true }] : others;
+        return { ...m, reaction: value || undefined, reactions: reactions.length > 0 ? reactions : undefined };
+      }),
     }));
 
   if (!liveMode()) {

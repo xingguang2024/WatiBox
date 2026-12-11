@@ -1,6 +1,6 @@
 import { t } from "../i18n";
 import { effect, Image, Picker, Scroll, signal, Text, View } from "nsh";
-import { clock, dayLabel, windowLeft } from "../format";
+import { clock, dayLabel, preview as shorten, windowLeft } from "../format";
 import { currentChannel, draft, live, retry, sendFileDemo, sendTemplateDemo, sendVoiceDemo } from "../state";
 import { submit } from "../actions";
 import {
@@ -34,7 +34,7 @@ import { TemplatePicker } from "./TemplatePicker";
 import type { TemplateSummary } from "../templates";
 import { palette } from "../theme";
 import { appears, enter, tint } from "../motion";
-import { CHANNEL_LABEL, type Message } from "../types";
+import { CHANNEL_LABEL, type ContactShare, type LocationShare, type Message, type Quoted, type Reaction } from "../types";
 import { Avatar } from "./Avatar";
 import { Composer } from "./Composer";
 import { TemplateMessage } from "./Template";
@@ -109,13 +109,19 @@ function buildRows(messages: Message[]): Row[] {
       rows.push({ id: `day_${dayKey(m.at)}`, day: dayLabel(m.at) });
     }
 
-    const first = !prev || prev.mine !== m.mine || m.at - prev.at > GROUP_MS || dayKey(prev.at) !== dayKey(m.at);
-    const last = !next || next.mine !== m.mine || next.at - m.at > GROUP_MS || dayKey(next.at) !== dayKey(m.at);
+    const first = !prev || !sameRun(prev, m) || m.at - prev.at > GROUP_MS || dayKey(prev.at) !== dayKey(m.at);
+    const last = !next || !sameRun(m, next) || next.at - m.at > GROUP_MS || dayKey(next.at) !== dayKey(m.at);
 
     rows.push({ id: m.id, message: m, first, last });
   }
 
   return rows;
+}
+
+/** A system row (a ticket event, a private note) stands alone; bubbles group by side. */
+function sameRun(a: Message, b: Message): boolean {
+  const aside = (m: Message) => m.kind === "event" || m.kind === "note";
+  return !aside(a) && !aside(b) && a.mine === b.mine;
 }
 
 function ticks(m: Message): string {
@@ -486,6 +492,8 @@ export function Chat(props: { onBack: () => void }) {
 
             const m = r.message;
             if (!m) return <View />;
+            if (m.kind === "event") return <EventLine text={m.text} />;
+            if (m.kind === "note") return <NoteCard text={m.text} author={m.author} />;
 
             const first = r.first === true;
             const last = r.last === true;
@@ -498,6 +506,9 @@ export function Chat(props: { onBack: () => void }) {
               borderBottomRightRadius: m.mine ? 6 : 16,
             };
 
+            const author = m.quoted ? (m.quoted.author ?? (m.quoted.mine ? t("msg.agent") : channel()!.name)) : "";
+            const reactions = reactionsOf(m);
+
             return (
               <View
                 style={{
@@ -507,91 +518,116 @@ export function Chat(props: { onBack: () => void }) {
                   paddingTop: first ? 5 : 1.5,
                 }}
               >
-                {m.voice ? (
-                  <VoiceCard
-                    id={m.id}
-                    seconds={m.voice.seconds}
-                    mine={m.mine}
-                    uri={m.voice.uri}
-                    fileName={m.voice.fileName}
-                    onError={(message) => attachError.set(message)}
-                  />
-                ) : m.image ? (
-                  <ImageBubble
-                    mine={m.mine}
-                    uri={m.image.uri}
-                    fileName={m.image.fileName}
-                    onOpen={(uri) => preview.set(uri)}
-                    onError={(message) => attachError.set(message)}
-                  />
-                ) : m.file ? (
-                  <FileCard
-                    file={m.file}
-                    mine={m.mine}
-                    onPress={() => void openAttachment(m.file?.fileName).catch(() => attachError.set(t("chat.mediaUnavailable")))}
-                    onContextMenu={(at) => fileMenu(m, at)}
-                  />
-                ) : m.template ? (
-                  <TemplateMessage
-                    template={m.template}
-                    mine={m.mine}
-                    onReply={(text) => submit(text)}
-                    onOpenLink={(url) => {
-                      if (!openExternal(url)) attachError.set(t("chat.linkFailed"));
-                    }}
-                    onOpenImage={(uri) => preview.set(uri)}
-                    onFlow={() => attachError.set(t("chat.flowHint"))}
-                  />
-                ) : (
-                <View
-                  onPress={m.state === "failed" ? () => retry(m.id) : undefined}
-                  // Selectable: drag a range over the text and copy it, as in
-                  // any other chat. The platform then owns right-click on the
-                  // glyphs; the menu is still one press away on the bubble's edge.
-                  selectable
-                  onContextMenu={(e) => openMenu(m, e.pagePosition)}
-                  style={{
-                    maxWidth: 268,
-                    backgroundColor: m.mine ? p.bubbleOut : p.bubbleIn,
-                    borderRadius: 16,
-                    borderWidth: m.mine ? 0 : 1,
-                    borderColor: p.hair,
-                    paddingHorizontal: 11,
-                    paddingTop: 7,
-                    paddingBottom: last ? 5 : 7,
-                    cursor: m.state === "failed" ? "pointer" : "default",
-                    ...radius,
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 13,
-                      lineHeight: 18.5,
-                      letterSpacing: -0.1,
-                      color: m.mine ? p.onBubbleOut : p.text,
-                    }}
-                  >
-                    {m.text}
-                  </Text>
+                <View style={{ maxWidth: 300, alignItems: m.mine ? "flex-end" : "flex-start" }}>
+                  {m.quoted ? <QuotedBlock quoted={m.quoted} author={author} /> : null}
 
-                  {last || m.state === "failed" ? (
-                    <Text
+                  {m.voice ? (
+                    <VoiceCard
+                      id={m.id}
+                      seconds={m.voice.seconds}
+                      mine={m.mine}
+                      uri={m.voice.uri}
+                      fileName={m.voice.fileName}
+                      onError={(message) => attachError.set(message)}
+                    />
+                  ) : m.image ? (
+                    <ImageBubble
+                      mine={m.mine}
+                      uri={m.image.uri}
+                      fileName={m.image.fileName}
+                      onOpen={(uri) => preview.set(uri)}
+                      onError={(message) => attachError.set(message)}
+                    />
+                  ) : m.file ? (
+                    <FileCard
+                      file={m.file}
+                      mine={m.mine}
+                      onPress={() => void openAttachment(m.file?.fileName).catch(() => attachError.set(t("chat.mediaUnavailable")))}
+                      onContextMenu={(at) => fileMenu(m, at)}
+                    />
+                  ) : m.template ? (
+                    <TemplateMessage
+                      template={m.template}
+                      mine={m.mine}
+                      onReply={(text) => submit(text)}
+                      onOpenLink={(url) => {
+                        if (!openExternal(url)) attachError.set(t("chat.linkFailed"));
+                      }}
+                      onOpenImage={(uri) => preview.set(uri)}
+                      onFlow={() => attachError.set(t("chat.flowHint"))}
+                    />
+                  ) : m.contacts ? (
+                    <ContactsCard contacts={m.contacts} mine={m.mine} />
+                  ) : m.location ? (
+                    <LocationCard location={m.location} mine={m.mine} onOpen={openMap} />
+                  ) : m.notice ? (
+                    <View
+                      testID="notice-bubble"
                       style={{
-                        marginTop: 1.5,
-                        fontSize: 9.5,
-                        textAlign: "right",
-                        color: m.state === "failed" ? p.danger : m.mine ? "rgba(255,255,255,0.5)" : p.faint,
+                        maxWidth: 268,
+                        backgroundColor: m.mine ? p.bubbleOut : p.bubbleIn,
+                        borderRadius: 16,
+                        borderWidth: m.mine ? 0 : 1,
+                        borderColor: p.hair,
+                        paddingHorizontal: 11,
+                        paddingTop: 7,
+                        paddingBottom: last ? 5 : 7,
+                        ...radius,
                       }}
                     >
-                      {ticks(m)}
-                    </Text>
-                  ) : null}
+                      <Text style={{ fontSize: 12.5, fontStyle: "italic", color: m.mine ? p.onBubbleOut : p.faint }}>
+                        {t(m.notice === "deleted" ? "msg.deleted" : "msg.unsupported")}
+                      </Text>
+                    </View>
+                  ) : (
+                    <View
+                      onPress={m.state === "failed" ? () => retry(m.id) : undefined}
+                      // Selectable: drag a range over the text and copy it, as in
+                      // any other chat. The platform then owns right-click on the
+                      // glyphs; the menu is still one press away on the bubble's edge.
+                      selectable
+                      onContextMenu={(e) => openMenu(m, e.pagePosition)}
+                      style={{
+                        maxWidth: 268,
+                        backgroundColor: m.mine ? p.bubbleOut : p.bubbleIn,
+                        borderRadius: 16,
+                        borderWidth: m.mine ? 0 : 1,
+                        borderColor: p.hair,
+                        paddingHorizontal: 11,
+                        paddingTop: 7,
+                        paddingBottom: last ? 5 : 7,
+                        cursor: m.state === "failed" ? "pointer" : "default",
+                        ...radius,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 13,
+                          lineHeight: 18.5,
+                          letterSpacing: -0.1,
+                          color: m.mine ? p.onBubbleOut : p.text,
+                        }}
+                      >
+                        {m.text}
+                      </Text>
 
-                  {m.reaction ? (
-                    <Text style={{ marginTop: 1, fontSize: 10.5 }}>{m.reaction}</Text>
-                  ) : null}
+                      {last || m.state === "failed" ? (
+                        <Text
+                          style={{
+                            marginTop: 1.5,
+                            fontSize: 9.5,
+                            textAlign: "right",
+                            color: m.state === "failed" ? p.danger : m.mine ? "rgba(255,255,255,0.5)" : p.faint,
+                          }}
+                        >
+                          {ticks(m)}
+                        </Text>
+                      ) : null}
+                    </View>
+                  )}
+
+                  {reactions.length > 0 ? <Reactions list={reactions} /> : null}
                 </View>
-                )}
               </View>
             );
 
@@ -733,7 +769,7 @@ function QuoteBanner(props: { text: string; onClear: () => void }) {
       }}
     >
       <Text style={{ flex: 1, fontSize: 10.5, color: p.sub }}>
-        {`引用：${props.text.slice(0, 42)}`}
+        {`${t("chat.quoted")}${props.text.slice(0, 42)}`}
       </Text>
       <View
         onPress={props.onClear}
@@ -741,6 +777,211 @@ function QuoteBanner(props: { text: string; onClear: () => void }) {
         hoverStyle={{ opacity: 0.6 }}
       >
         <Text style={{ fontSize: 10.5, color: p.faint }}>✕</Text>
+      </View>
+    </View>
+  );
+}
+
+/** Everyone's reactions on a message; our own optimistic one stands in for the list. */
+function reactionsOf(m: Message): Reaction[] {
+  if (m.reactions && m.reactions.length > 0) return m.reactions;
+  return m.reaction ? [{ emoji: m.reaction, operator: true, mine: true }] : [];
+}
+
+/** One chip per emoji with how many, edged in the accent when ours is among them. */
+function Reactions(props: { list: Reaction[] }) {
+  const p = palette();
+  const groups: { emoji: string; count: number; mine: boolean }[] = [];
+  for (const reaction of props.list) {
+    const hit = groups.find((group) => group.emoji === reaction.emoji);
+    if (hit) {
+      hit.count += 1;
+      hit.mine = hit.mine || reaction.mine;
+    } else {
+      groups.push({ emoji: reaction.emoji, count: 1, mine: reaction.mine });
+    }
+  }
+
+  return (
+    <View testID="reactions" style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, marginTop: 3, marginBottom: 2 }}>
+      <Each of={groups} key={(group) => group.emoji}>
+        {(group) => (
+          <View
+            style={{
+              paddingHorizontal: 6,
+              paddingVertical: 1.5,
+              borderRadius: 10,
+              backgroundColor: p.surface,
+              borderWidth: 1,
+              borderColor: group().mine ? p.accent : p.hair,
+            }}
+          >
+            <Text style={{ fontSize: 11 }}>{group().count > 1 ? `${group().emoji} ${group().count}` : group().emoji}</Text>
+          </View>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+/** What a reply answers, above the reply (the web's `renderContext`). */
+function QuotedBlock(props: { quoted: Quoted; author: string }) {
+  const p = palette();
+  return (
+    <View
+      testID="quoted-block"
+      style={{
+        maxWidth: 268,
+        marginBottom: 3,
+        paddingLeft: 8,
+        paddingRight: 9,
+        paddingVertical: 5,
+        borderRadius: 10,
+        borderLeftWidth: 2.5,
+        borderColor: p.accent,
+        backgroundColor: p.chip,
+      }}
+    >
+      <Text style={{ fontSize: 10.5, fontWeight: "600", color: p.accent }}>{props.author}</Text>
+      <Text style={{ marginTop: 0.5, fontSize: 11.5, lineHeight: 15, color: p.sub }}>{shorten(props.quoted.text, 90)}</Text>
+    </View>
+  );
+}
+
+/** Shared contacts: a name and its numbers, one block each. */
+function ContactsCard(props: { contacts: ContactShare[]; mine: boolean }) {
+  const p = palette();
+  const fg = props.mine ? p.onBubbleOut : p.text;
+  const sub = props.mine ? "rgba(255,255,255,0.66)" : p.sub;
+
+  return (
+    <View
+      testID="contacts-card"
+      style={{
+        maxWidth: 268,
+        paddingBottom: 7,
+        borderRadius: 16,
+        borderWidth: props.mine ? 0 : 1,
+        borderColor: p.hair,
+        backgroundColor: props.mine ? p.bubbleOut : p.bubbleIn,
+      }}
+    >
+      <Text style={{ fontSize: 9.5, color: sub, paddingHorizontal: 11, paddingTop: 7 }}>{t("msg.contacts")}</Text>
+      <Each of={props.contacts} key={(contact, index) => `${index}`}>
+        {(contact, index) => (
+          <View
+            style={{
+              marginTop: 6,
+              paddingHorizontal: 11,
+              paddingTop: index() === 0 ? 0 : 6,
+              borderTopWidth: index() === 0 ? 0 : 1,
+              borderColor: p.hair,
+              gap: 2,
+            }}
+          >
+            {contact().name ? <Text style={{ fontSize: 13, fontWeight: "600", color: fg }}>{contact().name}</Text> : null}
+            <Each of={contact().phones} key="index">
+              {(phone) => <Text style={{ fontSize: 12, color: fg }}>{phone()}</Text>}
+            </Each>
+          </View>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+/** A shared location, in the system's map app. */
+function openMap(location: LocationShare): void {
+  const url = `https://www.google.com/maps/search/?api=1&query=${location.latitude},${location.longitude}`;
+  if (!openExternal(url)) attachError.set(t("chat.locationFailed"));
+}
+
+/** A shared location: the place or the coordinates, and a way into a map. */
+function LocationCard(props: { location: LocationShare; mine: boolean; onOpen: (location: LocationShare) => void }) {
+  const p = palette();
+  const fg = props.mine ? p.onBubbleOut : p.text;
+  const sub = props.mine ? "rgba(255,255,255,0.66)" : p.sub;
+  const { location } = props;
+
+  return (
+    <View
+      testID="location-card"
+      style={{
+        maxWidth: 268,
+        borderRadius: 16,
+        overflow: "hidden",
+        borderWidth: props.mine ? 0 : 1,
+        borderColor: p.hair,
+        backgroundColor: props.mine ? p.bubbleOut : p.bubbleIn,
+      }}
+    >
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 7,
+          paddingHorizontal: 11,
+          paddingTop: 9,
+          paddingBottom: 8,
+          backgroundColor: props.mine ? "rgba(255,255,255,0.12)" : p.chip,
+        }}
+      >
+        <Text style={{ fontSize: 16 }}>📍</Text>
+        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+          <Text style={{ fontSize: 9.5, color: sub }}>{t("msg.location")}</Text>
+          {location.address ? (
+            <Text style={{ fontSize: 12.5, fontWeight: "500", lineHeight: 16, color: fg }}>{location.address}</Text>
+          ) : null}
+          <Text style={{ fontSize: 11, color: sub }}>{`${location.latitude}, ${location.longitude}`}</Text>
+        </View>
+      </View>
+      <View
+        testID="location-open"
+        onPress={() => props.onOpen(location)}
+        style={{ height: 32, alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+        hoverStyle={{ opacity: 0.7 }}
+      >
+        <Text style={{ fontSize: 12.5, fontWeight: "500", color: props.mine ? fg : p.accent }}>{`${t("msg.openMap")} ↗`}</Text>
+      </View>
+    </View>
+  );
+}
+
+/** A ticket event (assigned, status changed): a centred system line, as the web draws it. */
+function EventLine(props: { text: string }) {
+  const p = palette();
+  return (
+    <View testID="event-line" style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 5 }}>
+      <View style={{ flex: 1, height: 1, backgroundColor: p.hair }} />
+      <Text style={{ flexShrink: 1, fontSize: 10, lineHeight: 14, textAlign: "center", color: p.sub }}>{props.text}</Text>
+      <View style={{ flex: 1, height: 1, backgroundColor: p.hair }} />
+    </View>
+  );
+}
+
+/** A private note: team-only, so it sits apart from the chat with its author named. */
+function NoteCard(props: { text: string; author?: string }) {
+  const p = palette();
+  return (
+    <View testID="note-card" style={{ flexDirection: "row", paddingHorizontal: 12, paddingVertical: 2 }}>
+      <View
+        style={{
+          maxWidth: 300,
+          borderRadius: 12,
+          borderLeftWidth: 2.5,
+          borderLeftColor: p.warn,
+          borderWidth: 1,
+          borderColor: p.hair,
+          backgroundColor: p.chip,
+          paddingLeft: 9,
+          paddingRight: 10,
+          paddingVertical: 6,
+        }}
+      >
+        <Text style={{ fontSize: 9.5, fontWeight: "600", color: p.warn }}>
+          {props.author ? `${t("msg.note")} · ${props.author}` : t("msg.note")}
+        </Text>
+        <Text style={{ marginTop: 1, fontSize: 12.5, lineHeight: 17, color: p.text }}>{props.text}</Text>
       </View>
     </View>
   );
