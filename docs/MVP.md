@@ -1310,3 +1310,16 @@ macOS 那条专门跑了一遍：`define_class!`、`NSStatusItem`、`NSPasteboar
 ### 还没好的
 
 `nsh test --target web` 在 0.9.0 下编不过 `nsh-testing`（`&screen::Screen is not an iterator`，E0599）——那是 nsh 自己的测试 crate 在 wasm 目标上的问题。所以 `docs/shots/*.png` 这批网页截图停在 0.8.1 时代，等上游修。
+
+## 51. 历史消息 / 图片 / 链接 / 模板正文（2026-12-11）
+
+三个真 bug，一个模板细节：
+
+| 现象 | 根因 | 修法 |
+|---|---|---|
+| 会话只显示今天的消息，不往上加载 | 用「消息数 ≥ 40」猜还有没有历史；服务端实际返回的页可能更小（如 12 条），`hasNextPage` 明明给了却被忽略 | 直接用 `hasNextPage` + `lastId` 游标；`moreHistory()` 只在服务端没给标记时才回退到计数 |
+| 图片不显示 | 下载键用错了：`media.fileName` 只是显示名，Web 端下载用的是 `media.data`（去前导 `/`） | `fileName = handle?.name ?? media?.fileName`（下载键），`shownName = media?.fileName ?? …`（显示名） |
+| 正文里的链接是死文字 | 没做链接识别 | `linkify()` 把 http(s)、`www.`、裸域名切成独立段，渲染成下划线可点链接 |
+| 模板头图 / 正文 | 头图把 `mediaHeaderLink` 当 URL 直接喂给 `Image`；正文不解析 WhatsApp 标记 | 头图改走 `ensure`/`uriOf` 媒体缓存（`TemplatePicture`）；`whatsappText()` 解析 `*bold*` / `_italic_` / `~strike~` |
+
+顺带修了一个测试竞态：菜单栏的两个布局测试共享 `UNREAD_W` 静态量，cargo 并行跑会互相踩。合并成一条顺序执行的测试。

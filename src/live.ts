@@ -182,10 +182,12 @@ export function toMessage(row: api.MessageRow): Message {
   const broadcast = row.eventType === "broadcastMessage";
   const kind = (row.type ?? "").toLowerCase();
   const media = row.media ?? undefined;
-  // The timeline names the bytes in `media.fileName`; some rows only in `data`
-  // (the web's handle: `/name` on the server, a URL for a channel's picture).
+  // The download key is `data` (the web's handle: `/name` on the server, a URL
+  // for a channel's picture); `media.fileName` is only the name it shows, and
+  // asking `/api/file/download` for that one 404s.
   const handle = mediaHandle(row.data);
-  const fileName = media?.fileName ?? handle?.name;
+  const fileName = handle?.name ?? media?.fileName;
+  const shownName = media?.fileName ?? handle?.name;
   const uri = handle?.uri;
   const label = labelFor(row.type);
   const fallback = fileName
@@ -214,7 +216,7 @@ export function toMessage(row: api.MessageRow): Message {
     image: isImageKind(kind) ? { fileName, uri } : undefined,
     file: isFileKind(kind)
       ? {
-          name: fileName ?? row.text?.trim() ?? "attachment",
+          name: shownName ?? row.text?.trim() ?? "attachment",
           size: media?.size ?? 0,
           mime: media?.mimeType ?? mimeFor(fileName ?? ""),
           fileName,
@@ -788,11 +790,15 @@ export async function openThread(channelId: string): Promise<void> {
   const res = await withAuth(() => api.listMessages(channelId, undefined, 40));
   const payload = res.result;
   const rows = Array.isArray(payload) ? payload : (payload?.items ?? []);
+  const meta = Array.isArray(payload) ? {} : (payload ?? {});
   const messages = rows.filter(isThreadRow).map(toMessage).sort((a, b) => a.at - b.at);
   setMessages(channelId, messages);
   patchChannel(channelId, (c) => ({ ...c, unread: 0 }));
-  // A full first page means there is probably another one behind it.
-  hasOlder.set(messages.length >= 40);
+  // The server says whether there is another page; guessing from the page size
+  // failed whenever it capped the page below what we asked for, and the thread
+  // then looked like it had no history at all.
+  olderCursor.set(meta.lastId ?? null);
+  hasOlder.set(moreHistory(meta, messages.length, 40));
 }
 
 export async function sendLive(text: string): Promise<void> {
@@ -1118,6 +1124,16 @@ export function disconnect(): void {
 
 /** Whether the open thread has messages older than the ones we hold. */
 export const hasOlder = signal(false);
+
+/** Whether another page is behind the one just read. The server's own flag
+ * wins; the count is only a fallback for an API that does not send one. */
+export function moreHistory(meta: { hasNextPage?: boolean } | undefined, got: number, asked: number): boolean {
+  if (meta?.hasNextPage !== undefined) return meta.hasNextPage;
+  return got >= asked;
+}
+/** The server's own cursor for the page above: guessing it from the oldest
+ * message breaks when the thread holds rows we filter out (tickets, notes). */
+export const olderCursor = signal<string | null>(null);
 /** A page of history is on its way: the thread shows it and ignores scroll. */
 export const loadingOlder = signal(false);
 /** The list's next page, when the server gave us one. */

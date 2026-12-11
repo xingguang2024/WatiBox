@@ -81,3 +81,63 @@ export function duration(seconds: number): string {
   const s = total % 60;
   return `${m}:${s < 10 ? "0" : ""}${s}`;
 }
+
+/** A URL in a message, as the web inbox finds them: http(s), bare domains with a
+ * common top-level domain, and `www.` — enough to make a pasted link tappable
+ * without turning every word with a dot into one. */
+const URL_PATTERN =
+  /((?:https?:\/\/|www\.)[^\s<>"']+[^\s<>"'.,;:!?)]|(?:[a-z0-9-]+\.)+(?:com|net|org|io|dev|app|co|ai|info|biz)(?:\/[^\s<>"']*[^\s<>"'.,;:!?)]|\/)?)/gi;
+
+export interface TextSegment {
+  text: string;
+  /** Set when this segment is a link; the address to open. */
+  url?: string;
+}
+
+/** Splits a message into text and links, in order. */
+export function linkify(text: string): TextSegment[] {
+  const out: TextSegment[] = [];
+  let last = 0;
+
+  for (const match of text.matchAll(URL_PATTERN)) {
+    const start = match.index ?? 0;
+    const raw = match[0];
+    if (start > last) out.push({ text: text.slice(last, start) });
+    out.push({ text: raw, url: /^https?:\/\//i.test(raw) ? raw : `https://${raw}` });
+    last = start + raw.length;
+  }
+
+  if (last < text.length) out.push({ text: text.slice(last) });
+  return out;
+}
+
+export interface RichSegment {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  strike?: boolean;
+}
+
+/**
+ * WhatsApp's own markup, which templates arrive in: `*bold*`, `_italic_`,
+ * `~strike~`. Line breaks are kept, as the web inbox keeps them.
+ */
+export function whatsappText(text: string): RichSegment[] {
+  const out: RichSegment[] = [];
+  const pattern = /(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/g;
+  let last = 0;
+
+  for (const match of text.matchAll(pattern)) {
+    const start = match.index ?? 0;
+    const raw = match[0];
+    if (start > last) out.push({ text: text.slice(last, start) });
+    const inner = raw.slice(1, -1);
+    if (raw.startsWith("*")) out.push({ text: inner, bold: true });
+    else if (raw.startsWith("_")) out.push({ text: inner, italic: true });
+    else out.push({ text: inner, strike: true });
+    last = start + raw.length;
+  }
+
+  if (last < text.length) out.push({ text: text.slice(last) });
+  return out;
+}

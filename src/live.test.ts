@@ -1,7 +1,8 @@
 // The mapping layer is pure, so it is worth pinning: field shapes here come
 // from an internal API that has no compatibility promise (docs/api-map.md).
 import { expect, test } from "nsh/test";
-import { parseLocation, toChannel, toMessage, toMs } from "./live";
+import { moreHistory, parseLocation, toChannel, toMessage, toMs } from "./live";
+import { linkify } from "./format";
 import * as api from "./api";
 import { deriveApiHost, normalizeHost, parseProfile } from "./session";
 
@@ -277,4 +278,28 @@ test("ticket events and private notes are system rows, not messages", () => {
   expect(toMessage({ id: "o1", type: "order" }).notice).toBe("unsupported");
   expect(toMessage({ id: "l5", type: "location", text: "https://maps.google.com/?q=38.7223%2C-9.1393" }).location).toEqual({ latitude: 38.7223, longitude: -9.1393 });
   expect(toMessage({ id: "l6", type: "location", text: "38.7223,-9.1393" }).location).toEqual({ latitude: 38.7223, longitude: -9.1393 });
+});
+
+test("the server's own flag decides whether there is more history", () => {
+  // A page capped below what was asked must still page: guessing from the count
+  // made a thread with a long history look like it only had today.
+  expect(moreHistory({ hasNextPage: true }, 12, 40)).toBe(true);
+  expect(moreHistory({ hasNextPage: false }, 40, 40)).toBe(false);
+  // Only an API that says nothing falls back to the count.
+  expect(moreHistory({}, 40, 40)).toBe(true);
+  expect(moreHistory(undefined, 39, 40)).toBe(false);
+});
+
+test("a link in a message becomes a segment of its own", () => {
+  expect(linkify("Veja https://wati.io/precos quando puder")).toEqual([
+    { text: "Veja " },
+    { text: "https://wati.io/precos", url: "https://wati.io/precos" },
+    { text: " quando puder" },
+  ]);
+  // A bare domain and a www. address are links too, and punctuation stays out.
+  expect(linkify("wati.io/precos.")).toEqual([
+    { text: "wati.io/precos", url: "https://wati.io/precos" },
+    { text: "." },
+  ]);
+  expect(linkify("sem link aqui")).toEqual([{ text: "sem link aqui" }]);
 });

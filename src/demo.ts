@@ -64,6 +64,7 @@ export function seed(): Channel[] {
       msg("m2", "Vi sim, obrigado. O valor do frete tá correto?", now - 2.8 * HOUR, true, "read"),
       msg("m3", "Tá sim, já inclui o seguro.", now - 2.7 * HOUR, false),
       msg("m4", "Perfeito. Vou emitir a nota agora e te mando aqui.", now - 40 * MIN, true, "read"),
+      msg("m_link", "Se quiser, os valores estão em https://wati.io/precos", now - 35 * MIN, false, "read"),
       msg("m5", "Consegue mandar a nota fiscal?", now - 12 * MIN, false),
       msg("m6", "Preciso dela até amanhã de manhã, por favor 🙏", now - 11 * MIN, false),
       fileMsg("m6b", "price-list-2026.pdf", 1_482_112, "application/pdf", now - 8 * MIN, false),

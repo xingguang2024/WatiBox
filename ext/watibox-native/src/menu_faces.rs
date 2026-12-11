@@ -613,8 +613,9 @@ fn json_string(value: &str) -> String {
 mod tests {
     use super::*;
 
-    /// The count is measured, not guessed: a wide number has to push the faces
-    /// right and widen the item, or it ends up under the first avatar.
+    /// The count is measured, not guessed, and the faces clear it. One test, in
+    /// order: the width lives in a static the two cases share, and cargo runs
+    /// tests on their own threads.
     #[test]
     fn a_wider_count_pushes_the_faces_right_and_widens_the_item() {
         set_unread_width(0.0);
@@ -629,10 +630,7 @@ mod tests {
         let (three_digit_item, three_digit_faces) = (width_for(3), faces_start());
         assert!(three_digit_faces > one_digit_faces);
         assert!((three_digit_item - one_digit_item - 12.0).abs() < 0.01);
-    }
 
-    #[test]
-    fn the_count_sits_between_the_glyph_and_the_faces() {
         set_unread_width(14.0);
         assert_eq!(unread_x(), PAD + ICON + GAP);
         assert_eq!(faces_start(), PAD + ICON + GAP + 14.0 + GAP);

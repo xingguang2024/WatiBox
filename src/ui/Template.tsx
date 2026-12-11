@@ -1,6 +1,7 @@
 import { t, tf } from "../i18n";
-import { Clipboard, Image, Scroll, signal, Text, View } from "nsh";
-import { clock, dayLabel } from "../format";
+import { Clipboard, effect, Image, Scroll, signal, Text, View } from "nsh";
+import { ensure, uriOf } from "../media";
+import { clock, dayLabel, whatsappText, type RichSegment } from "../format";
 import { palette } from "../theme";
 import type { TemplateButton, TemplateCard, TemplateData, TemplateHeader } from "../types";
 
@@ -125,13 +126,11 @@ export function TemplateMessage(
     >
       {hasMedia && header ? (
         isPicture && header.link ? (
-          <View
-            onPress={() => props.onOpenImage?.(header.link ?? "")}
-            style={{ cursor: "pointer" }}
-            hoverStyle={{ opacity: 0.94 }}
-          >
-            <Image src={header.link} style={{ width: 300, height: 130, objectFit: "cover" }} />
-          </View>
+          <TemplatePicture
+            name={header.link}
+            mine={props.mine}
+            onOpen={(uri) => props.onOpenImage?.(uri)}
+          />
         ) : isDocument ? (
           <View
             onPress={header.link ? () => props.onOpenLink?.(header.link ?? "") : undefined}
@@ -190,9 +189,7 @@ export function TemplateMessage(
           <Text style={{ fontSize: 13.5, fontWeight: "600", lineHeight: 18, color: fg }}>{header.text}</Text>
         ) : null}
 
-        {tpl.body ? (
-          <Text style={{ fontSize: 13, lineHeight: 18.5, letterSpacing: -0.1, color: fg }}>{tpl.body}</Text>
-        ) : null}
+        {tpl.body ? <TemplateBody text={tpl.body} color={fg} /> : null}
 
         {tpl.footer ? <Text style={{ fontSize: 10.5, color: sub, marginTop: 1 }}>{tpl.footer}</Text> : null}
 
@@ -299,6 +296,63 @@ export function TemplateMessage(
 }
 
 /** One stacked button; `copy` writes the code and says so for a moment. */
+/**
+ * A picture header. `mediaHeaderLink` is the server's name for the bytes, not a
+ * URL, so it goes through the same cache as the thread's pictures — asking
+ * `Image` for the name itself drew nothing.
+ */
+function TemplatePicture(props: { name: string; mine: boolean; onOpen: (uri: string) => void }) {
+  const p = palette();
+
+  effect(() => {
+    void ensure(props.name).catch(() => {});
+  });
+
+  const uri = () => uriOf(props.name);
+
+  return (
+    <View
+      onPress={() => {
+        const ready = uri();
+        if (ready) props.onOpen(ready);
+      }}
+      style={{ cursor: "pointer", backgroundColor: props.mine ? "rgba(255,255,255,0.12)" : p.chip }}
+      hoverStyle={{ opacity: 0.94 }}
+    >
+      {uri() ? (
+        <Image src={uri()} style={{ width: 300, height: 130, objectFit: "cover" }} />
+      ) : (
+        <View style={{ width: 300, height: 130, alignItems: "center", justifyContent: "center" }}>
+          <Text style={{ fontSize: 11, color: p.faint }}>{t("chat.image")}</Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** The body in WhatsApp's own markup: bold, italic and strike, line breaks kept. */
+function TemplateBody(props: { text: string; color: string }) {
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}>
+      {whatsappText(props.text).map((segment: RichSegment) => (
+        <Text
+          style={{
+            fontSize: 13,
+            lineHeight: 18.5,
+            letterSpacing: -0.1,
+            color: props.color,
+            fontWeight: segment.bold ? "700" : "400",
+            fontStyle: segment.italic ? "italic" : "normal",
+            textDecorationLine: segment.strike ? "line-through" : "none",
+          }}
+        >
+          {segment.text}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
 function TemplateButtonRow(
   props: { button: TemplateButton; mine: boolean } & TemplateActions,
 ) {

@@ -1,6 +1,6 @@
 import { t } from "../i18n";
 import { effect, Image, Picker, Scroll, signal, Text, View } from "nsh";
-import { clock, dayLabel, preview as shorten, windowLeft } from "../format";
+import { clock, dayLabel, linkify, preview as shorten, windowLeft, type TextSegment } from "../format";
 import { currentChannel, draft, live, retry, sendFileDemo, sendTemplateDemo, sendVoiceDemo } from "../state";
 import { submit } from "../actions";
 import {
@@ -258,7 +258,40 @@ export function Chat(props: { onBack: () => void }) {
   }
 
   /** Right-click on a bubble: quote it, react to it, resend it. */
-  function openMenu(m: Message, at?: { x: number; y: number }): void {
+  /** The message's words, with any address in them tappable. */
+function MessageBody(props: { text: string; mine: boolean }) {
+  const p = palette();
+  const segments = linkify(props.text);
+  const base = {
+    fontSize: 13,
+    lineHeight: 18.5,
+    letterSpacing: -0.1,
+    color: props.mine ? p.onBubbleOut : p.text,
+  } as const;
+
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}>
+      {segments.map((segment: TextSegment) =>
+        segment.url ? (
+          <Text
+            onPress={() => {
+              if (!openExternal(segment.url)) attachError.set(t("chat.linkFailed"));
+            }}
+            style={{ ...base, color: p.accent, textDecorationLine: "underline" }}
+          >
+            {segment.text}
+          </Text>
+        ) : (
+          <Text style={base}>
+            {segment.text}
+          </Text>
+        ),
+      )}
+    </View>
+  );
+}
+
+function openMenu(m: Message, at?: { x: number; y: number }): void {
     const items = [
       { label: t("chat.copy"), onSelect: () => void Clipboard.writeText(m.text) },
       { label: t("chat.quote"), onSelect: () => quoteMessage(m) },
@@ -600,16 +633,7 @@ export function Chat(props: { onBack: () => void }) {
                         ...radius,
                       }}
                     >
-                      <Text
-                        style={{
-                          fontSize: 13,
-                          lineHeight: 18.5,
-                          letterSpacing: -0.1,
-                          color: m.mine ? p.onBubbleOut : p.text,
-                        }}
-                      >
-                        {m.text}
-                      </Text>
+                      <MessageBody text={m.text} mine={m.mine} />
 
                       {last || m.state === "failed" ? (
                         <Text
