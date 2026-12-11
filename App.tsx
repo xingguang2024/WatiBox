@@ -6,7 +6,7 @@ import { FILTERS } from "./src/filters";
 import { isRtl, tf, t } from "./src/i18n";
 import { loadSettings } from "./src/settings";
 import { clearSearch, hasOlder, listToken, loadCounts, loadMoreList, runSearch, searchHits } from "./src/live";
-import { Input } from "nsh/base";
+import { Input, Tooltip } from "nsh/base";
 import { MOTION, MOTION as M } from "./src/motion";
 import { signalrConnected } from "./src/signalr";
 import { connect as connectLive, loadFirstPage, openThread, refreshList } from "./src/live";
@@ -195,7 +195,19 @@ function ListPane() {
             <View
               testID={`channel-filter-${type}`}
               accessibilityLabel={CHANNEL_LABEL[type]}
-              tooltip={<Text style={{ fontSize: 11 }}>{CHANNEL_LABEL[type]}</Text>}
+              tooltip={
+                // The same bubble the rail's faces use, so the two rows agree.
+                <Tooltip
+                  style={{
+                    backgroundColor: p.text,
+                    paddingHorizontal: 8,
+                    paddingVertical: 4,
+                    borderRadius: 7,
+                  }}
+                >
+                  <Text style={{ fontSize: 11, color: p.surface }}>{CHANNEL_LABEL[type]}</Text>
+                </Tooltip>
+              }
               onPress={() => channelFilter.set(active ? null : type)}
               style={{
                 padding: 1.5,
