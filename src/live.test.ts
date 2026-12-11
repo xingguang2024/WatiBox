@@ -303,3 +303,45 @@ test("a link in a message becomes a segment of its own", () => {
   ]);
   expect(linkify("sem link aqui")).toEqual([{ text: "sem link aqui" }]);
 });
+
+// Shapes from a real live thread (2026-12-11): `type` is a number on ticket
+// events, the media handle is `data/images/…`, and the page cursor is null.
+test("a ticket event with a numeric type does not break the page", () => {
+  const row = {
+    id: "6b1b958b1b364b80079c0265",
+    eventType: "ticket",
+    type: 1,
+    timestamp: "1796976323",
+    owner: false,
+  } as never;
+
+  const message = toMessage(row);
+  expect(message.kind === "event" || message.kind === "note" || message.kind === "text").toBe(true);
+});
+
+test("a picture's handle is the server's data path, not its display name", () => {
+  const row = {
+    id: "m1",
+    eventType: "message",
+    type: "image",
+    data: "data/images/3d223ca9-4009-4caf-8c47-f70410b1e791.jpg",
+    timestamp: 1796976323,
+    owner: false,
+  } as never;
+
+  const message = toMessage(row);
+  expect(message.image?.fileName).toBe("data/images/3d223ca9-4009-4caf-8c47-f70410b1e791.jpg");
+});
+
+test("a data path with a leading slash loses it, as the download endpoint wants", () => {
+  const row = {
+    id: "m2",
+    eventType: "message",
+    type: "audio",
+    data: "/data/audios/9b7efdda.opus",
+    timestamp: 1796976323,
+    owner: false,
+  } as never;
+
+  expect(toMessage(row).voice?.fileName).toBe("data/audios/9b7efdda.opus");
+});

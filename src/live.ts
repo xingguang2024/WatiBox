@@ -180,7 +180,7 @@ export function toMessage(row: api.MessageRow): Message {
   // (the web inbox always draws it on the right) and its rendered copy is
   // `finalText`, not `text`.
   const broadcast = row.eventType === "broadcastMessage";
-  const kind = (row.type ?? "").toLowerCase();
+  const kind = String(row.type ?? "").toLowerCase();
   const media = row.media ?? undefined;
   // The download key is `data` (the web's handle: `/name` on the server, a URL
   // for a channel's picture); `media.fileName` is only the name it shows, and
@@ -339,7 +339,7 @@ function toNotice(kind: string, row: api.MessageRow): Message["notice"] {
 
 /** What a row is called when the panel has nothing else to show for it; the notices are translated. */
 function labelFor(type?: string): string | undefined {
-  const kind = (type ?? "").toLowerCase();
+  const kind = String(type ?? "").toLowerCase();
   if (kind === "deleted") return t("msg.deleted");
   if (kind === "unsupported" || UNSUPPORTED_TYPES.has(kind)) return t("msg.unsupported");
   const key = TYPE_LABEL[kind];
@@ -365,7 +365,7 @@ function isFileKind(kind: string): boolean {
  * answers, so the row itself would repeat it as a bare bubble.
  */
 function isThreadRow(row: api.MessageRow): boolean {
-  return (row.type ?? "").toLowerCase() !== "reaction";
+  return String(row.type ?? "").toLowerCase() !== "reaction";
 }
 
 /**
@@ -468,7 +468,7 @@ function toQuoted(raw: unknown): Quoted | undefined {
   if (!source) return undefined;
   const type = str(source.type);
   const text =
-    type.toLowerCase() === "deleted" || source.isDeleted === true
+    String(type ?? "").toLowerCase() === "deleted" || source.isDeleted === true
       ? t("msg.deleted")
       : str(source.text).trim() || str(source.finalText).trim() || labelFor(type) || t("msg.unsupported");
   return {

@@ -1355,3 +1355,44 @@ missingReason(fileName)        // "http_404" / "服务器响应超时 (45s)" / �
 气泡占位现在显示 `媒体不可用 (http_404)` 这样一行，而不是笼统的「不可用」。下次再出问题，一眼能看出是路径不对（404）还是网络（超时）。
 
 模型里加了 `alt`：`LocalMedia.alt` / `FileMeta.alt`，`toMessage` 在两个键不同时把它填上。
+
+## 53. 拿到真实数据后：三个字段级事实（2026-12-11 16:00）
+
+用 live 账号实拉了一条线程（`getbyconversation`，42 条消息，`pageSize: 30`）：
+
+### 1. `type` 有时是数字
+
+```
+types: {text: 8, audio: 15, image: 3, 0: 1, 1: 2, 4: 1}
+```
+
+`0/1/4` 是 **ticket 事件**的 `type`。而代码里是 `(row.type ?? "").toLowerCase()` —— 数字没有 `toLowerCase`，一条这样的行会让**整页映射抛异常**。现在统一 `String(row.type ?? "")`。
+
+### 2. 媒体路径在 `data/images/…`，下载接口认它
+
+```
+GET /api/file/download?fileName=data%2Fimages%2F3d223ca9….jpg → 200 image/jpeg 122KB
+GET /api/file/download?fileName=data%2Faudios%2F90538632….opus → 200 audio/ogg 7.4KB
+```
+
+这行**没有 `media` 字段**，`data` 就是唯一句柄。上一轮把下载键改成「`data` 优先」是对的。
+
+### 3. `hasNextPage` / `lastId` 在这个环境是 null
+
+```
+result: { hasNextPage: null, lastId: null, total: 42, pageSize: 30 }
+```
+
+服务端不给分页标记，但 `total: 42 > 30` 说明还有。所以「有消息就显示按钮、空页才收」的乐观策略是必须的，不是可选的。
+
+### 一个会 500 的坑
+
+```
+POST getbyconversation  {"lastId": ""}  → 500（空响应）
+POST getbyconversation  {"pageSize":30} → 200
+POST getbyconversation  {"lastId":"<真实 id>"} → 200（第二页 30 条）
+```
+
+`olderCursor() || first.id`（不是 `??`）：服务端若回 `lastId: ""`，`??` 不会回退，就会把空串发出去换成 500。
+
+测试用真实形状钉住：数字 `type` 的 ticket 行不抛错、`data/images/…` 成为图片句柄、前导 `/` 被去掉。
