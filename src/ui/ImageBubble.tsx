@@ -1,4 +1,4 @@
-import { Image, Text, View } from "nsh";
+import { effect, Image, Text, View } from "nsh";
 import { t } from "../i18n";
 import { ensure, fileUri, isMissing, uriOf } from "../media";
 import { palette } from "../theme";
@@ -14,6 +14,14 @@ export function ImageBubble(props: {
   onError?: (message: string) => void;
 }) {
   const p = palette();
+
+  // A picture is worth showing without a press first: ask for the bytes as the
+  // bubble appears, and the signal below redraws it when they land.
+  effect(() => {
+    const name = props.fileName;
+    if (!name || props.uri) return;
+    void ensure(name).catch(() => {});
+  });
 
   /** Reads the media signal, so it refreshes when the bytes land. */
   function source(): string | undefined {

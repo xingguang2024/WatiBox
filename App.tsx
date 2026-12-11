@@ -195,6 +195,7 @@ function ListPane() {
             <View
               testID={`channel-filter-${type}`}
               accessibilityLabel={CHANNEL_LABEL[type]}
+              tooltip={<Text style={{ fontSize: 11 }}>{CHANNEL_LABEL[type]}</Text>}
               onPress={() => channelFilter.set(active ? null : type)}
               style={{
                 padding: 1.5,
