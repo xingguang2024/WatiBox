@@ -1396,3 +1396,29 @@ POST getbyconversation  {"lastId":"<真实 id>"} → 200（第二页 30 条）
 `olderCursor() || first.id`（不是 `??`）：服务端若回 `lastId: ""`，`??` 不会回退，就会把空串发出去换成 500。
 
 测试用真实形状钉住：数字 `type` 的 ticket 行不抛错、`data/images/…` 成为图片句柄、前导 `/` 被去掉。
+
+## 54. 消息文本不换行（2026-12-11）
+
+上一轮为了把链接做成可点，我把正文换成了「一行里放多个 `Text`」：
+
+```tsx
+<View style={{ flexDirection: "row", flexWrap: "wrap" }}>   {/* 只在段与段之间换行 */}
+```
+
+flex 的 `wrap` 是在**子元素之间**换行，单个长段落自己撑开——所以长消息直接越过气泡。而原来的单个 `<Text>` 是会按宽度折行的。
+
+### 修法
+
+没有链接时走单 `Text`（原生折行）：
+
+```tsx
+if (segments.every((segment) => !segment.url)) {
+  return <Text style={base}>{props.text}</Text>;
+}
+```
+
+有链接时保留分段行，但每段都加 `flexShrink: 1` + `maxWidth: "100%"`，让长段落收缩到气泡内容宽度再折行。模板正文（WhatsApp 标记）同理：没有 `*_~` 就退化成单 `Text`。
+
+### 为什么测试看高度不看宽度
+
+这个引擎给 `Text` 报的 `layout().width` 是**未折行的固有宽度**（278），即使它其实已经折成 3 行（`height: 55`）。所以断言写成「高度 > 20 行数、右边界不超过面板宽度」，用它来抓「一行到底」的回归。

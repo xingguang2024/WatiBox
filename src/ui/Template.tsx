@@ -332,6 +332,12 @@ function TemplatePicture(props: { name: string; mine: boolean; onOpen: (uri: str
 
 /** The body in WhatsApp's own markup: bold, italic and strike, line breaks kept. */
 function TemplateBody(props: { text: string; color: string }) {
+  // Plain text stays one Text: a row of segments only wraps between them, so a
+  // long line would overflow the card instead of wrapping inside it.
+  if (!/[*_~]/.test(props.text)) {
+    return <Text style={{ fontSize: 13, lineHeight: 18.5, letterSpacing: -0.1, color: props.color }}>{props.text}</Text>;
+  }
+
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}>
       {whatsappText(props.text).map((segment: RichSegment) => (
@@ -341,6 +347,8 @@ function TemplateBody(props: { text: string; color: string }) {
             lineHeight: 18.5,
             letterSpacing: -0.1,
             color: props.color,
+            flexShrink: 1,
+            maxWidth: "100%",
             fontWeight: segment.bold ? "700" : "400",
             fontStyle: segment.italic ? "italic" : "normal",
             textDecorationLine: segment.strike ? "line-through" : "none",

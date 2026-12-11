@@ -269,20 +269,27 @@ function MessageBody(props: { text: string; mine: boolean }) {
     color: props.mine ? p.onBubbleOut : p.text,
   } as const;
 
+  // Without a link there is nothing to press: one Text wraps the way the
+  // platform wraps text. The row below only wraps between segments, so a long
+  // paragraph would run past the bubble.
+  if (segments.every((segment) => !segment.url)) {
+    return <Text style={base}>{props.text}</Text>;
+  }
+
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}>
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start" }}>
       {segments.map((segment: TextSegment) =>
         segment.url ? (
           <Text
             onPress={() => {
               if (!openExternal(segment.url)) attachError.set(t("chat.linkFailed"));
             }}
-            style={{ ...base, color: p.accent, textDecorationLine: "underline" }}
+            style={{ ...base, color: p.accent, textDecorationLine: "underline", flexShrink: 1, maxWidth: "100%" }}
           >
             {segment.text}
           </Text>
         ) : (
-          <Text style={base}>
+          <Text style={{ ...base, flexShrink: 1, maxWidth: "100%" }}>
             {segment.text}
           </Text>
         ),
