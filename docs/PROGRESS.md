@@ -94,7 +94,45 @@
 
 ---
 
-## 三、本轮审查（2026-12-05 晚）
+## 三、第二轮审查（2026-12-15）
+
+逐文件审阅 App.tsx、src/*.ts、src/ui/*、ext/ 原生代码、CI。**token 仍明文存于 `Storage`**（用户决定，不接 Keychain），其余问题逐项修：
+
+### 严重
+
+1. **`refreshToken` 无超时、无单飞**：六个并发 401 触发六次刷新，各自重写会话。→ `api.refreshToken` 加 15s 超时 + 单飞锁；刷新失败发 `api.sessionLost`，`App.tsx` 监听后回 demo 并弹出连接面板显示原因。
+2. **`refreshList` 空结果冻结**：服务端返回空就跳过更新，幽灵会话永不消失。→ 改用服务端 `unavailableConversationCount` 判定门控，真正的空页就清空。
+3. **列表/搜索竞态**：慢请求期间切换筛选，旧响应覆盖新列表；搜索每次按键发请求。→ `listSeq` 请求序号 + `AbortController`，`runSearch` 200ms 防抖。
+4. **SignalR 盲目重连**：握手失败、关闭帧、401 一律指数退避重试。→ `classifyFrame` 区分 type 3/7；认证失败走 `onAuthLost`（刷新或登出），`allowReconnect:false` 不再重连；握手 `{}` 到达才算 connected。
+5. **零日志、零全局错误处理**：→ `src/log.ts` 环形缓冲 + console；`<ErrorBoundary>` 包裹面板。
+6. **CI 跳过了 check 和 test**（commit f087cb1）：→ 恢复。
+
+### 资源
+
+7. **媒体缓存无上限**：→ nshm `trim_cache` 按 mtime 淘汰到 500MB。
+8. **图片全部 eager 下载**：→ `media.ensure` 最多 4 并发，气泡离开视口 150ms 内取消；点击重试时清除失败标记。
+9. **拖入文件不限大小**：→ nshm 读取前检查，> 64MB 返回 `too_big`，面板显示大小。
+10. **托盘 80ms 轮询**：→ 面板可见 100ms / 隐藏 350ms。
+
+### 正确性
+
+11. `toMs` 的 `1e12` 阈值把 2001 年前的毫秒时间戳当秒：→ `1e11`。
+12. `parseLocation` 对整段 URL 跑裸正则（`?q=Paris&zoom=15,2` → 15,2）：→ 只读 `q`/`query`/`center`/`@lat,lng`。
+13. `loadOlder` 用 `>= 30` 而 `openThread` 用 `hasNextPage`：→ 统一走 `moreHistory`。
+14. 加载旧页失败后 `anchorOffset` 不清：→ catch 中清空。
+
+### 代码质量
+
+15. **Rust 手写 base64/json/percent-decode**：`json_string` 不转义控制字符，`file_path` 按单字节解码把中文路径变成乱码：→ `base64` + `serde_json` crate，UTF-8 正确解码，4 个单元测试；删除脚手架 `Badge/Counter/Format` 和 `nsh-base` 依赖（lock 文件少了 680 行）；clippy `-D warnings` 零告警。
+16. **20 处硬编码中文**（`未命名`、`加载中…`、`回应失败`…）：→ 17 个 key × 8 种语言。
+
+### 测试
+
+新增 `src/log.test.ts`、`signalr.test.ts` 4 条、`live.test.ts` 的 `toMs`/`parseLocation` 边界用例。**95 → 95 通过**（搜索测试加了防抖等待，快捷回复断言随 i18n 改为英文）。
+
+---
+
+## 四、第二轮审查前的记录（2026-12-05 晚）
 
 扫了 41 个文件、跑 clippy、逐条对计时器与 promise。**没有 TODO / console.log / `any`**。发现并修掉三个真问题：
 
@@ -118,7 +156,7 @@
 
 ---
 
-## 四、已知限制
+## 五、已知限制
 
 | 限制 | 影响 | 出路 |
 | --- | --- | --- |
@@ -132,7 +170,7 @@
 
 ---
 
-## 五、下一步（按性价比）
+## 六、下一步（按性价比）
 
 1. **真实环境冒烟**：一个有效 token，把 ⏳ 的 12 项逐个跑通，把结果填回上面的表。
 2. **菜单栏溢出**：现在 5 个头像 + 系统其他图标会触发 `«`，这是用户能直接看到的缺陷。

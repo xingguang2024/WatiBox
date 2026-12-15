@@ -153,7 +153,7 @@ pub fn start() -> bool {
 
     let path = format!(
         "{}/wati-voice-{}.m4a",
-        NSTemporaryDirectory().to_string(),
+        NSTemporaryDirectory(),
         millis()
     );
 

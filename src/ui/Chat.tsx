@@ -472,7 +472,13 @@ function openMenu(m: Message, at?: { x: number; y: number }): void {
           if (e.offset.y <= OLDER_THRESHOLD && hasOlder() && !loadingOlder()) {
             anchorOffset = lastOffset;
             anchorHeight = contentHeight;
-            void loadOlder().catch(() => attachError.set(t("chat.olderFailed")));
+            // On failure nothing arrives above, so the anchor `onLayout` would
+            // have consumed is cleared here instead; left set, the next layout
+            // would jump the reader somewhere random.
+            loadOlder().catch((error) => {
+              anchorOffset = null;
+              attachError.set(t("chat.olderFailed"));
+            });
           }
         }}
         contentStyle={{ paddingTop: 6, paddingBottom: 10 }}
@@ -502,7 +508,10 @@ function openMenu(m: Message, at?: { x: number; y: number }): void {
               // Short threads cannot be scrolled, so the page stays one press away.
               anchorOffset = lastOffset;
               anchorHeight = contentHeight;
-              void loadOlder().catch(() => attachError.set(t("chat.olderFailed")));
+              loadOlder().catch((error) => {
+                anchorOffset = null;
+                attachError.set(t("chat.olderFailed"));
+              });
             }}
             style={{ alignItems: "center", paddingTop: 8, cursor: "pointer" }}
           >

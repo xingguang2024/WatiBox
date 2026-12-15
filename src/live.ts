@@ -65,11 +65,19 @@ const TYPE_LABEL: Record<string, Key> = {
   broadcast: "msg.template",
 };
 
+/**
+ * A wire time as epoch milliseconds; undefined when there is nothing to read.
+ *
+ * Numeric values are seconds before 5138-03-04 and milliseconds after
+ * 1973-03-31 — the gap between the two readings (1e11) is far from any date a
+ * chat can carry, so the choice is never ambiguous. The old 1e12 line read a
+ * millisecond timestamp from before 2001 as seconds and landed in 33,000 AD.
+ */
 export function toMs(value?: string | number | null): number | undefined {
   if (value === undefined || value === null || value === "") return undefined;
-  if (typeof value === "number") return value < 1e12 ? value * 1000 : value;
+  if (typeof value === "number") return value < 1e11 ? value * 1000 : value;
   const n = Number(value);
-  if (!Number.isNaN(n)) return n < 1e12 ? n * 1000 : n;
+  if (!Number.isNaN(n)) return n < 1e11 ? n * 1000 : n;
   const parsed = Date.parse(value);
   return Number.isNaN(parsed) ? undefined : parsed;
 }
@@ -411,15 +419,35 @@ function toLocation(kind: string, row: api.MessageRow): LocationShare | undefine
   return { ...fromFields, address };
 }
 
-/** `lat,lng` out of a maps URL or a bare pair; only called for location rows. */
+/** `lat,lng` out of a maps URL or a bare pair; only called for location rows.
+ *
+ * A URL is read by its query (`q=`, `query=`, `center=`, the `@lat,lng` of a
+ * Google Maps path), never by the first two numbers in it: `?q=Paris&zoom=15,2`
+ * is Paris, not a point in the sea off Africa. A plain text is a location only
+ * when it is nothing but the pair: "see you at 10,20" is prose, not a place. */
 export function parseLocation(text: string): { latitude: number; longitude: number } | undefined {
-  // Only a URL, or a message that is nothing but the pair: "see you at 10,20"
-  // is prose, not a place. A URL may encode the comma.
   const value = text.trim();
-  const pair = /(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)/;
-  const match = asUri(value)
-    ? pair.exec(value.replace(/%2C/gi, ","))
-    : /^\s*(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(value);
+  const pair = /^(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)/;
+
+  let raw: string | undefined;
+  if (asUri(value)) {
+    try {
+      const url = new URL(value.replace(/%2C/gi, ","));
+      raw =
+        url.searchParams.get("q") ??
+        url.searchParams.get("query") ??
+        url.searchParams.get("center") ??
+        /@(-?\d[\d.,-]*)/.exec(url.pathname)?.[1] ??
+        /-?\d{1,3}\.\d+\s*,\s*-?\d{1,3}\.\d+/.exec(`${url.pathname}${url.search}`)?.[0];
+    } catch {
+      raw = undefined;
+    }
+  } else if (/^\s*-?\d{1,3}(?:\.\d+)?\s*,\s*-?\d{1,3}(?:\.\d+)?\s*$/.test(value)) {
+    raw = value;
+  }
+  if (!raw) return undefined;
+
+  const match = pair.exec(raw);
   if (!match) return undefined;
   const latitude = Number(match[1]);
   const longitude = Number(match[2]);
@@ -704,23 +732,23 @@ function markDirty(args: unknown[]): void {
   }, 600);
 }
 
+/** The hub refused the token: refresh and reconnect, or end the session. */
 async function onAuthLost(): Promise<void> {
   const token = await api.refreshToken();
   const session = api.currentSession();
   if (token && session) {
-    startSignalR({ host: session.host, tenantId: session.tenantId, token });
+    startSignalR({ host: session.host, tenantId: session.tenantId, token }, onAuthLost);
   } else {
+    // No way back: the same path a REST 401 takes, so the panel does not sit
+    // on a dead hub pretending to be connected.
     stopSignalR();
+    api.sessionLost.set(t("err.expired"));
   }
 }
 
 function subscribe(): void {
   if (unsubscribe) return;
   unsubscribe = onSignalR((target, args) => {
-    if (target === "AuthError" || target === "logout") {
-      void onAuthLost();
-      return;
-    }
     if (LIVE_EVENTS.has(target)) markDirty(args);
   });
 }
@@ -759,7 +787,8 @@ export async function connect(session: Session): Promise<number | null> {
   backToList();
   liveMode.set(true);
   subscribe();
-  startSignalR({ host: session.host, tenantId: session.tenantId, token: session.token });
+  startSignalR({ host: session.host, tenantId: session.tenantId, token: session.token }, onAuthLost);
+  log.info("session", "connected", session.tenantId);
 
   void loadFirstPage();
   return null;
@@ -1208,6 +1237,8 @@ export const olderCursor = signal<string | null>(null);
 export const loadingOlder = signal(false);
 /** The list's next page, when the server gave us one. */
 export const listToken = signal<string | null>(null);
+/** How many rows a page of history asks for. */
+const OLDER_PAGE = 30;
 
 /** Prepends the next page of the open thread. */
 export async function loadOlder(): Promise<void> {
@@ -1247,11 +1278,15 @@ export async function loadOlder(): Promise<void> {
 
   loadingOlder.set(true);
   try {
-    const res = await withAuth(() => api.listMessages(channel.id, first.id, 30));
+    const res = await withAuth(() => api.listMessages(channel.id, olderCursor() ?? first.id, OLDER_PAGE));
     const payload = res.result;
     const rows = Array.isArray(payload) ? payload : (payload?.items ?? []);
+    const meta = Array.isArray(payload) ? {} : (payload ?? {});
     const older = rows.filter(isThreadRow).map(toMessage).filter((m) => !channel.messages.some((c) => c.id === m.id));
-    hasOlder.set(older.length >= 30);
+    // The same rule the first page uses: the server's flag when it sends one,
+    // "did anything come" when it does not.
+    olderCursor.set(meta.lastId ?? null);
+    hasOlder.set(moreHistory(meta, older.length));
 
     if (older.length > 0) {
       patchChannel(channel.id, (c) => ({
@@ -1259,6 +1294,9 @@ export async function loadOlder(): Promise<void> {
         messages: [...older.sort((a, b) => a.at - b.at), ...c.messages],
       }));
     }
+  } catch (error) {
+    log.debug("thread", "older page failed", error);
+    throw error;
   } finally {
     loadingOlder.set(false);
   }

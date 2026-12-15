@@ -5,8 +5,10 @@
 //   handshake → {"protocol":"json","version":1}\u001e      ← {}\u001e
 //   server    → {"type":1,"target":"sendTextMessage","arguments":[…]}
 //   ping      → {"type":6}\u001e (every 15s, the server's KeepAliveInterval)
+//   close     → {"type":7,"error":"…","allowReconnect":true}\u001e
 
 import { signal } from "nsh";
+import { log } from "./log";
 
 export const signalrConnected = signal(false);
 
@@ -18,6 +20,14 @@ export interface SignalRSession {
 
 type Listener = (target: string, args: unknown[]) => void;
 
+/** What the hub said about the connection itself, as opposed to a message. */
+export type Frame =
+  | { kind: "message"; target: string; args: unknown[] }
+  | { kind: "ping" }
+  | { kind: "handshake" }
+  | { kind: "close"; error?: string; allowReconnect: boolean }
+  | { kind: "other" };
+
 const listeners = new Set<Listener>();
 let socket: WebSocket | null = null;
 let pingTimer: number | undefined;
@@ -26,6 +36,10 @@ let retry = 0;
 let stopping = true;
 let session: SignalRSession | null = null;
 let buffer = "";
+/** Set while the handshake is out; `{}` (type 3 without an error) clears it. */
+let handshaking = false;
+/** Called when the hub refuses the token: the caller refreshes or ends the session. */
+let onAuthError: (() => void) | null = null;
 
 export function onSignalR(listener: Listener): () => void {
   listeners.add(listener);
@@ -37,6 +51,38 @@ export function chatUrl(current: SignalRSession, sessionId = "s"): string {
   const scheme = current.host.startsWith("https") ? "wss" : "ws";
   const host = current.host.replace(/^https?:\/\//, "").replace(/\/+$/, "");
   return `${scheme}://${host}/${encodeURIComponent(current.tenantId)}/chat?sessionId=${sessionId}&clientType=web&access_token=${encodeURIComponent(current.token)}`;
+}
+
+/**
+ * What one record means. A handshake answer is type 3: with an `error` it is a
+ * refusal (an unknown token says so here), without one it is the `{}` that
+ * means "connected". A close is type 7; `allowReconnect: false` means the
+ * server does not want us back with these credentials.
+ */
+export function classifyFrame(frame: string): Frame {
+  let message: { type?: number; target?: string; arguments?: unknown[]; error?: string; allowReconnect?: boolean };
+  try {
+    message = JSON.parse(frame) as typeof message;
+  } catch {
+    return { kind: "other" };
+  }
+
+  switch (message.type) {
+    case 1:
+      return typeof message.target === "string"
+        ? { kind: "message", target: message.target, args: Array.isArray(message.arguments) ? message.arguments : [] }
+        : { kind: "other" };
+    case 6:
+      return { kind: "ping" };
+    case 7:
+      return { kind: "close", error: message.error, allowReconnect: message.allowReconnect !== false };
+    case 3:
+    case undefined:
+      // `{}` is the handshake answer; a type 3 with an error is a refusal of it.
+      return message.error ? { kind: "close", error: message.error, allowReconnect: false } : { kind: "handshake" };
+    default:
+      return { kind: "other" };
+  }
 }
 
 function send(payload: unknown): void {
@@ -55,17 +101,19 @@ function open(): void {
   let ws: WebSocket;
   try {
     ws = new WebSocket(chatUrl(session, `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`));
-  } catch {
+  } catch (error) {
+    log.warn("signalr", "socket could not be opened", error);
     scheduleRetry();
     return;
   }
   socket = ws;
   buffer = "";
+  handshaking = false;
 
   ws.onopen = () => {
     send({ protocol: "json", version: 1 });
+    handshaking = true;
     retry = 0;
-    signalrConnected.set(true);
     if (pingTimer !== undefined) clearInterval(pingTimer);
     pingTimer = setInterval(() => send({ type: 6 }), 15_000);
   };
@@ -77,13 +125,24 @@ function open(): void {
     for (const frame of split.frames) handleFrame(frame);
   };
 
-  ws.onclose = () => {
+  ws.onclose = (event: { code?: number; reason?: string }) => {
+    const wasHandshaking = handshaking;
+    handshaking = false;
     signalrConnected.set(false);
     socket = null;
     if (pingTimer !== undefined) {
       clearInterval(pingTimer);
       pingTimer = undefined;
     }
+    // A socket closed before the hub answered the handshake, with a 1008
+    // (policy) code, is the hub refusing the token: reconnecting with the same
+    // one would loop until the end of time.
+    if (wasHandshaking && event.code === 1008) {
+      log.warn("signalr", "hub refused the handshake", event.reason);
+      authFailed();
+      return;
+    }
+    log.info("signalr", "socket closed", `code ${event.code ?? "?"}${event.reason ? ` ${event.reason}` : ""}`);
     scheduleRetry();
   };
 
@@ -101,33 +160,63 @@ export function splitFrames(chunk: string, pending: string): { frames: string[];
 }
 
 function handleFrame(frame: string): void {
-  let message: { type?: number; target?: string; arguments?: unknown[] };
-  try {
-    message = JSON.parse(frame) as typeof message;
-  } catch {
-    return;
-  }
+  const classified = classifyFrame(frame);
 
-  if (message.type === 6) {
-    send({ type: 6 });
-    return;
-  }
-
-  if (message.type === 7) {
-    // The server closed the connection deliberately; reconnect after a beat.
-    signalrConnected.set(false);
-    return;
-  }
-
-  if (message.type === 1 && typeof message.target === "string") {
-    const args = Array.isArray(message.arguments) ? message.arguments : [];
-    for (const listener of listeners) {
-      try {
-        listener(message.target, args);
-      } catch {
-        // one bad listener must not stop the others
+  switch (classified.kind) {
+    case "ping":
+      send({ type: 6 });
+      return;
+    case "handshake":
+      handshaking = false;
+      // Only now is the hub taking messages: the list poll backs off on this.
+      signalrConnected.set(true);
+      log.info("signalr", "connected");
+      return;
+    case "close": {
+      signalrConnected.set(false);
+      // A refused handshake (type 3 with an error) or a close that says not to
+      // come back: the token is the problem, not the network.
+      const refused = !classified.allowReconnect;
+      if (refused) {
+        log.warn("signalr", "hub closed the connection", classified.error);
+        authFailed();
+        return;
       }
+      // The server closed it deliberately and allows a return: reconnect
+      // after a beat, through the normal retry path.
+      log.info("signalr", "hub closed the connection, reconnecting", classified.error);
+      socket?.close();
+      return;
     }
+    case "message":
+      if (classified.target === "AuthError" || classified.target === "logout") {
+        authFailed();
+        return;
+      }
+      for (const listener of listeners) {
+        try {
+          listener(classified.target, classified.args);
+        } catch (error) {
+          // one bad listener must not stop the others
+          log.error("signalr", "listener threw", error);
+        }
+      }
+      return;
+    case "other":
+      return;
+  }
+}
+
+/** Hands the auth problem to the session layer, once per socket. */
+function authFailed(): void {
+  stopSocket();
+  if (!onAuthError) return;
+  const call = onAuthError;
+  onAuthError = null;
+  try {
+    call();
+  } catch (error) {
+    log.error("signalr", "auth handler threw", error);
   }
 }
 
@@ -142,26 +231,15 @@ function scheduleRetry(): void {
   }, delay);
 }
 
-export function startSignalR(next: SignalRSession): void {
-  stopSignalR();
-  stopping = false;
-  session = next;
-  retry = 0;
-  open();
-}
-
-export function stopSignalR(): void {
-  stopping = true;
-  if (retryTimer !== undefined) {
-    clearTimeout(retryTimer);
-    retryTimer = undefined;
-  }
+/** Stops the socket without scheduling a retry; the session layer decides what is next. */
+function stopSocket(): void {
   if (pingTimer !== undefined) {
     clearInterval(pingTimer);
     pingTimer = undefined;
   }
   const ws = socket;
   socket = null;
+  handshaking = false;
   signalrConnected.set(false);
   if (ws) {
     try {
@@ -170,4 +248,23 @@ export function stopSignalR(): void {
       // already gone
     }
   }
+}
+
+export function startSignalR(next: SignalRSession, onAuth?: () => void): void {
+  stopSignalR();
+  stopping = false;
+  session = next;
+  retry = 0;
+  onAuthError = onAuth ?? null;
+  open();
+}
+
+export function stopSignalR(): void {
+  stopping = true;
+  onAuthError = null;
+  if (retryTimer !== undefined) {
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+  }
+  stopSocket();
 }

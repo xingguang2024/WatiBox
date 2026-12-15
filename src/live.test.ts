@@ -32,6 +32,10 @@ test("reads seconds, milliseconds and ISO times", () => {
   expect(toMs(1796425810000)).toBe(1796425810000);
   expect(toMs("2026-12-04T22:00:00Z")).toBe(1796421600000);
   expect(toMs("")).toBe(undefined);
+  // A millisecond timestamp from before 2001 is not seconds (that read landed
+  // in the year 33,000); 1e11 keeps the two readings apart.
+  expect(toMs(951782400000)).toBe(951782400000);
+  expect(toMs(951782400)).toBe(951782400000);
 });
 
 test("maps a conversation row", () => {
@@ -135,8 +139,15 @@ test("maps contacts, locations, deleted and unsupported rows", () => {
 
 test("reads coordinates only out of a plausible pair", () => {
   expect(parseLocation("https://www.google.com/maps/search/38.7223,-9.1393")).toEqual({ latitude: 38.7223, longitude: -9.1393 });
+  expect(parseLocation("https://www.google.com/maps/search/?api=1&query=38.7223%2C-9.1393")).toEqual({ latitude: 38.7223, longitude: -9.1393 });
+  expect(parseLocation("https://maps.google.com/?q=Paris&zoom=15,2")).toBeUndefined();
   expect(parseLocation("Call 555,1234")).toBeUndefined();
   expect(parseLocation("no numbers here")).toBeUndefined();
+  // A bare pair is a place; a sentence with a pair in it is not.
+  expect(parseLocation("38.7223, -9.1393")).toEqual({ latitude: 38.7223, longitude: -9.1393 });
+  expect(parseLocation("see you at 10,20")).toBeUndefined();
+  // Out of range is not a place either.
+  expect(parseLocation("999,999")).toBeUndefined();
 });
 
 test("maps everyone's reactions and tells ours from the rest", () => {

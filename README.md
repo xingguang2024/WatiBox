@@ -65,11 +65,12 @@ binary on both processors add `rustup target add x86_64-apple-darwin` and `--arc
 ```text
 App.tsx                 window, tray, panel, list/chat switch
 src/
-  api.ts                the REST transport (paths, auth, errors)
+  api.ts                the REST transport (paths, auth, errors, the token refresh)
   live.ts               REST payloads ⇄ the panel's model, and every write
   state.ts              signals: channels, selection, filters, draft
   session.ts            paste-a-profile login, stored per user
   signalr.ts            hub client: handshake, 0x1E framing, ping, backoff
+  log.ts                the app's log: a ring buffer and the console mirror
   files.ts, voice.ts    nshm wrappers (dropped files, recording)
   media.ts              the media cache: download, save, `file:` URIs, open/reveal
   playback.ts           the one voice-note player the cards drive
@@ -85,6 +86,15 @@ tools/                  screenshot and drop-a-file tests
 - **Signals are read in JSX expressions, not component bodies.** A `const x = someSignal()` in the body is computed
   once; the UI then never updates. This bit us twice.
 - **Every write that can reject must be caught at the call site.** `void someAsyncFn()` does not.
+- **A list-shaped request takes a number** (`listSeq` in `live.ts`): a stale answer is dropped, not shown.
+  The same goes for the search, which is debounced 200 ms and aborted when the query changes.
+- **The token refresh is single-flight** (`api.refreshToken`). A 401 on six parallel count requests is one
+  refresh; when it fails, `api.sessionLost` fires and the panel goes back to demo data with the connect
+  sheet open and the reason on it.
+- **Media downloads are gated** (`media.ts`: 4 at a time, cancelled when the bubble scrolls away) and the
+  cache is trimmed to 500 MB by the nshm. A dropped file over 64 MB is refused before it is read.
+- **Every user-visible string goes through `i18n.ts`**, with the key in `locales.ts` for each language; a
+  missing translation falls back to English, so adding the English key is the minimum.
 - The API is an internal UI contract with no compatibility promise: `live.ts` treats every field as optional and
   degrades to a placeholder rather than throwing.
 - Ticket endpoints take a **ticket id**, not a conversation id.
