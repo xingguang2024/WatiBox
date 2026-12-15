@@ -70,9 +70,9 @@ export function ContactSheet(props: { onClose: () => void }) {
 
       <Scroll style={{ flex: 1 }} scrollbar={false}>
         {loading() ? (
-          <Text style={{ fontSize: 11, color: p.faint, paddingVertical: 6 }}>加载中…</Text>
+          <Text style={{ fontSize: 11, color: p.faint, paddingVertical: 6 }}>{t("common.loading")}</Text>
         ) : (card()?.attributes.length ?? 0) === 0 ? (
-          <Text style={{ fontSize: 11, color: p.faint, paddingVertical: 6 }}>这个联系人没有自定义属性</Text>
+          <Text style={{ fontSize: 11, color: p.faint, paddingVertical: 6 }}>{t("contact.noAttributes")}</Text>
         ) : (
           card()!.attributes.map((attribute) => (
             <View

@@ -36,9 +36,9 @@ test("a saved reply lands in the composer", async () => {
   await app.wait(200);
   await app.press("Replies");
   await app.wait(300);
-  expect(app.texts()).toContain("打招呼");
+  expect(app.texts()).toContain("Say hello");
 
-  await app.press("打招呼");
+  await app.press("Say hello");
   await app.wait(200);
   // Choosing one fills the draft and closes the sheet. (The engine cannot type
   // into a multiline Input, so the composer's content is not asserted here.)

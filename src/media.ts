@@ -16,6 +16,28 @@ const inflight = new Map<string, Promise<string | null>>();
 /** What the nshm already had, read once per name. */
 const known = new Map<string, string>();
 
+/** How many downloads may run at once. A long thread scrolling into view
+ * mounts every image bubble, and each asks for its bytes; without a gate
+ * that is dozens of concurrent multi-megabyte requests. */
+const MAX_CONCURRENT = 4;
+let active = 0;
+const waiting: (() => void)[] = [];
+
+/** Resolves when a slot frees up. */
+function acquire(): Promise<void> {
+  if (active < MAX_CONCURRENT) {
+    active += 1;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => waiting.push(resolve));
+}
+
+function release(): void {
+  const next = waiting.shift();
+  if (next) next();
+  else active -= 1;
+}
+
 function publish(name: string, path: string): void {
   known.set(name, path);
   paths.update((map) => ({ ...map, [name]: path }));
@@ -55,8 +77,23 @@ export function missingReason(name: string | undefined): string {
   return name ? missing()[name] ?? "" : "";
 }
 
+/** Whether those bytes could not be had (so the card stops asking). A download
+ * that was cancelled because its bubble scrolled away is not a failure: the
+ * next time it comes into view it asks again. */
 export function isMissing(name: string | undefined): boolean {
-  return Boolean(name && missing()[name]);
+  if (!name) return false;
+  const reason = missing()[name];
+  return Boolean(reason) && reason !== "cancelled";
+}
+
+/** Forgets that `name` failed to load, so the next `ensure` tries again. */
+export function retryMedia(name: string | undefined): void {
+  if (!name) return;
+  missing.update((map) => {
+    const next = { ...map };
+    delete next[name];
+    return next;
+  });
 }
 
 /** Keeps bytes we already hold — a voice note we just recorded, a file we sent. */
@@ -79,8 +116,15 @@ function markMissing(name: string, reason = ""): void {
  * The bytes of `name`, downloading them once. `also` is a second name the same
  * bytes may answer to: rows disagree about whether the handle is `data` or
  * `media.fileName`, so the second is tried when the first 404s.
+ *
+ * `signal` cancels a download nobody is waiting for any more (the bubble
+ * scrolled away before its turn came).
  */
-export async function ensure(name: string, also?: string): Promise<string | null> {
+export async function ensure(
+  name: string,
+  also?: string,
+  options: { signal?: AbortSignal | null } = {},
+): Promise<string | null> {
   const have = pathOf(name) ?? (also ? pathOf(also) : undefined);
   if (have) return have;
   if (isMissing(name)) return null;
@@ -90,20 +134,29 @@ export async function ensure(name: string, also?: string): Promise<string | null
 
   const task = (async () => {
     let reason = "";
-    for (const candidate of also && also !== name ? [name, also] : [name]) {
-      try {
-        const data = await downloadMedia(candidate);
-        const path = data ? saveBytes(candidate, data) : null;
-        if (!path) continue;
-        publish(name, path);
-        return path;
-      } catch (error) {
-        // Try the other name before giving up on the file.
-        reason = error instanceof Error ? error.message : String(error);
+    await acquire();
+    try {
+      if (options.signal?.aborted) {
+        markMissing(name, "cancelled");
+        return null;
       }
+      for (const candidate of also && also !== name ? [name, also] : [name]) {
+        try {
+          const data = await downloadMedia(candidate, { signal: options.signal ?? null });
+          const path = data ? saveBytes(candidate, data) : null;
+          if (!path) continue;
+          publish(name, path);
+          return path;
+        } catch (error) {
+          // Try the other name before giving up on the file.
+          reason = error instanceof Error ? error.message : String(error);
+        }
+      }
+      markMissing(name, reason);
+      return null;
+    } finally {
+      release();
     }
-    markMissing(name, reason);
-    return null;
   })().finally(() => {
     // Cleared when it settles, so a later attempt can try again.
     inflight.delete(name);

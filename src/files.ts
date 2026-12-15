@@ -39,13 +39,29 @@ export function mimeFor(name: string): string {
   return MIME[ext] ?? "application/octet-stream";
 }
 
-/** Reads one dropped `file:` URL; null when it cannot be read. */
-export function readDropped(uri: string): DroppedFile | null {
+/** Reads one dropped `file:` URL; null when it cannot be read, and a
+ * `too_big` marker when it is over the native limit (so the error can say
+ * how big, not just "unreadable"). */
+export interface DroppedFile {
+  name: string;
+  size: number;
+  mime: string;
+  /** base64 */
+  data: string;
+}
+
+export interface DroppedTooBig {
+  tooBig: true;
+  size: number;
+}
+
+export function readDropped(uri: string): DroppedFile | DroppedTooBig | null {
   const raw = Files.read(uri);
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw) as { data: string; size: number; name: string };
-    if (!parsed.data) return null;
+    const parsed = JSON.parse(raw) as { data?: string; size: number; name?: string; error?: string };
+    if (parsed.error === "too_big") return { tooBig: true, size: parsed.size };
+    if (!parsed.data || !parsed.name) return null;
     return {
       name: parsed.name,
       size: parsed.size,

@@ -73,6 +73,7 @@ export const en = {
   "chat.reactionFailed": "Could not send the reaction",
   "chat.pickFailed": "Could not pick the file",
   "chat.unreadable": "Cannot read that file",
+  "chat.dropTooBig": "That file is {n} MB — the limit for a dropped file is 64 MB",
   "chat.tooBig": "is over 8 MB",
   "chat.micUnavailable": "Cannot record: this build has no microphone access",
   "chat.image": "Photo",
@@ -193,6 +194,25 @@ export const en = {
   "time.yesterday": "Yesterday",
   "time.windowClosed": "Window closed",
   "time.left": "{n} left",
+
+  // names and errors that used to be literals
+  "name.untitled": "Unnamed",
+  "msg.voiceLiteral": "Voice note",
+  "msg.voiceShort": "Voice",
+  "err.fileTooBig": "{name} is {n} MB, over the 8 MB limit",
+  "err.reactionFailed": "Could not send the reaction",
+  "reply.defaultName": "Reply",
+  "reply.demo.hello": "Say hello",
+  "reply.demo.shipping": "Shipping time",
+  "reply.demo.refund": "Refund policy",
+  "operator.demoMe": "Me (demo)",
+  "operator.demoLead": "Ravi · lead (demo)",
+  "common.loading": "Loading…",
+  "contact.noAttributes": "This contact has no custom attributes",
+  "template.noVariables": "This template has no variables — send it as is",
+  "template.noMatch": "No matching templates",
+  "template.notApproved": "Not approved",
+  "template.variableCount": "{n} variables",
 } as const;
 
 export type Key = keyof typeof en;

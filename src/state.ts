@@ -3,6 +3,7 @@
 
 import { signal } from "nsh";
 import { seed } from "./demo";
+import { t } from "./i18n";
 import type { Channel, ChannelType, FileMeta, Message, MessageState } from "./types";
 import type { TemplateSummary } from "./templates";
 
@@ -154,7 +155,7 @@ export function sendVoiceDemo(seconds: number, size: number): void {
   const id = `local_${Date.now().toString(36)}`;
   const message: Message = {
     id,
-    text: "语音",
+    text: t("msg.voiceShort"),
     at: Date.now(),
     mine: true,
     state: "pending",

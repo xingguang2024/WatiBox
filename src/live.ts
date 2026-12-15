@@ -5,7 +5,7 @@
 // contract (docs/api-map.md), so a missing or renamed field degrades to a
 // placeholder instead of throwing.
 
-import { t, type Key } from "./i18n";
+import { t, tf, type Key } from "./i18n";
 import { signal } from "nsh";
 import * as api from "./api";
 import { AbortedError, TimeoutError, UnauthorizedError } from "./api";
@@ -135,7 +135,7 @@ function toChannelType(row: api.ConversationRow): ChannelType {
 
 export function toChannel(row: api.ConversationRow): Channel {
   const id = String(row.id ?? "");
-  const name = row.name?.trim() || row.whatsappId || "未命名";
+  const name = row.name?.trim() || row.whatsappId || t("name.untitled");
   const lastAt =
     toMs(row.lastMessageDate) ?? toMs(row.lastUpdated) ?? Date.now();
   const incoming = toMs(row.lastIncomingDate);
@@ -991,7 +991,7 @@ export async function sendFileData(
   const channel = channels().find((c) => c.id === selectedId());
   if (!channel) return;
   if (size > 8 * 1024 * 1024) {
-    throw new Error(`文件 ${(size / 1024 / 1024).toFixed(1)}MB，超过 8MB 上限`);
+    throw new Error(tf("err.fileTooBig", { name, n: (size / 1024 / 1024).toFixed(1) }));
   }
 
   const localId = `local_${Date.now().toString(36)}`;
@@ -1021,7 +1021,7 @@ export async function sendFileData(
 /** A file picked with the system dialog. */
 export async function sendFileWith(file: File, name: string, mime: string): Promise<void> {
   if (file.size > 8 * 1024 * 1024) {
-    throw new Error(`文件 ${(file.size / 1024 / 1024).toFixed(1)}MB，超过 8MB 上限`);
+    throw new Error(tf("err.fileTooBig", { name, n: (file.size / 1024 / 1024).toFixed(1) }));
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
   await sendFileData(name, mime, Buffer.from(bytes).toString("base64"), file.size);
@@ -1043,7 +1043,7 @@ export async function sendVoice(take: VoiceTake): Promise<void> {
       ...c.messages,
       {
         id: localId,
-        text: "语音",
+        text: t("msg.voiceLiteral"),
         at: Date.now(),
         mine: true,
         state: "pending" as const,
@@ -1120,8 +1120,8 @@ export interface Operator {
 export async function loadOperators(): Promise<Operator[]> {
   if (!liveMode()) {
     return [
-      { id: "me", name: "我（演示）" },
-      { id: "ops", name: "Ravi · 主管（演示）" },
+      { id: "me", name: t("operator.demoMe") },
+      { id: "ops", name: t("operator.demoLead") },
     ];
   }
 
@@ -1426,7 +1426,7 @@ export async function reactTo(messageId: string, emoji: string): Promise<void> {
     );
     apply(emoji);
   } catch {
-    throw new Error("回应失败");
+    throw new Error(t("err.reactionFailed"));
   }
 }
 
@@ -1458,25 +1458,28 @@ export interface SavedReply {
 
 export const replies = signal([] as SavedReply[]);
 
-const DEMO_REPLIES: SavedReply[] = [
-  { id: "r1", name: "打招呼", text: "Hi! Thanks for reaching out — how can I help today?" },
-  { id: "r2", name: "发货时间", text: "Your order ships within 2 business days, tracking lands in your inbox." },
-  { id: "r3", name: "退款政策", text: "We refund within 30 days of delivery, as long as the tags are still on." },
-];
+/** Built per call: the names are chrome, in the language shown now. */
+function demoReplies(): SavedReply[] {
+  return [
+    { id: "r1", name: t("reply.demo.hello"), text: "Hi! Thanks for reaching out — how can I help today?" },
+    { id: "r2", name: t("reply.demo.shipping"), text: "Your order ships within 2 business days, tracking lands in your inbox." },
+    { id: "r3", name: t("reply.demo.refund"), text: "We refund within 30 days of delivery, as long as the tags are still on." },
+  ];
+}
 
 function asReply(row: Record<string, unknown>): SavedReply | null {
   const text = String(row.text ?? row.message ?? row.body ?? row.content ?? "").trim();
   if (!text) return null;
   return {
     id: String(row.id ?? row.replyId ?? text.slice(0, 24)),
-    name: String(row.name ?? row.title ?? row.shortcut ?? "回复"),
+    name: String(row.name ?? row.title ?? row.shortcut ?? t("reply.defaultName")),
     text,
   };
 }
 
 export async function loadReplies(): Promise<void> {
   if (!liveMode()) {
-    replies.set(DEMO_REPLIES);
+    replies.set(demoReplies());
     return;
   }
   try {

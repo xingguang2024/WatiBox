@@ -152,7 +152,7 @@ export function InboxActions(props: { onClose: () => void }) {
       ) : (
         <Scroll style={{ flex: 1 }} scrollbar={false}>
           {loading() ? (
-            <Text style={{ fontSize: 11, color: p.faint, padding: 8 }}>加载中…</Text>
+            <Text style={{ fontSize: 11, color: p.faint, padding: 8 }}>{t("common.loading")}</Text>
           ) : operators().length === 0 ? (
             <Text style={{ fontSize: 11, color: p.faint, padding: 8 }}>{t("actions.noMembers")}</Text>
           ) : (

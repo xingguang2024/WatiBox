@@ -1,4 +1,4 @@
-import { t } from "../i18n";
+import { t, tf } from "../i18n";
 import { effect, Image, Picker, Scroll, signal, Text, View } from "nsh";
 import { clock, dayLabel, linkify, preview as shorten, windowLeft, type TextSegment } from "../format";
 import { currentChannel, draft, live, retry, sendFileDemo, sendTemplateDemo, sendVoiceDemo } from "../state";
@@ -340,6 +340,10 @@ function openMenu(m: Message, at?: { x: number; y: number }): void {
         const dropped = readDropped(uri);
         if (!dropped) {
           attachError.set(t("chat.unreadable"));
+          continue;
+        }
+        if ("tooBig" in dropped) {
+          attachError.set(tf("chat.dropTooBig", { n: Math.round(dropped.size / 1024 / 1024) }));
           continue;
         }
         if (live()) await sendFileData(dropped.name, dropped.mime, dropped.data, dropped.size);

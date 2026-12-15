@@ -1,4 +1,7 @@
-import { t } from "../i18n";
+import { t, tf as trf } from "../i18n";
+// The template object is also called `t` inside the list; the translator gets
+// a name that cannot be shadowed there.
+const translate = t;
 import { effect, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { loadTemplates } from "../live";
@@ -155,7 +158,7 @@ export function TemplatePicker(props: {
               ))}
             </View>
           ) : (
-            <Text style={{ fontSize: 10.5, color: p.faint }}>这个模板没有变量，直接发送即可。</Text>
+            <Text style={{ fontSize: 10.5, color: p.faint }}>{t("template.noVariables")}</Text>
           )}
         </Scroll>
       ) : (
@@ -193,9 +196,9 @@ export function TemplatePicker(props: {
 
           <Scroll style={{ flex: 1 }} scrollbar={false}>
             {loading() ? (
-              <Text style={{ fontSize: 11, color: p.faint, padding: 8 }}>加载中…</Text>
+              <Text style={{ fontSize: 11, color: p.faint, padding: 8 }}>{t("common.loading")}</Text>
             ) : visible().length === 0 ? (
-              <Text style={{ fontSize: 11, color: p.faint, padding: 8 }}>没有匹配的模板</Text>
+              <Text style={{ fontSize: 11, color: p.faint, padding: 8 }}>{t("template.noMatch")}</Text>
             ) : (
               visible().map((t) => (
                 <View
@@ -212,10 +215,10 @@ export function TemplatePicker(props: {
                     </Text>
                     <Text style={{ fontSize: 9, color: p.faint }}>{categoryLabel(categoryOf(t))}</Text>
                     {isApproved(t) ? null : (
-                      <Text style={{ fontSize: 9, color: p.warn }}>未审核</Text>
+                      <Text style={{ fontSize: 9, color: p.warn }}>{translate("template.notApproved")}</Text>
                     )}
                     {t.variables.length > 0 ? (
-                      <Text style={{ fontSize: 9, color: p.faint }}>{`${t.variables.length} 变量`}</Text>
+                      <Text style={{ fontSize: 9, color: p.faint }}>{trf("template.variableCount", { n: t.variables.length })}</Text>
                     ) : null}
                   </View>
                   <Text style={{ marginTop: 2, fontSize: 11, lineHeight: 15, color: p.sub }}>

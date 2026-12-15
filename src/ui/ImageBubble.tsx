@@ -1,6 +1,6 @@
 import { effect, Image, Text, View } from "nsh";
 import { t } from "../i18n";
-import { ensure, fileUri, isMissing, missingReason, uriOf } from "../media";
+import { ensure, fileUri, isMissing, missingReason, retryMedia, uriOf } from "../media";
 import { palette } from "../theme";
 
 /** Why the bytes did not come, when they did not: a 404 and a timeout read differently. */
@@ -23,12 +23,21 @@ export function ImageBubble(props: {
 }) {
   const p = palette();
 
-  // A picture is worth showing without a press first: ask for the bytes as the
-  // bubble appears, and the signal below redraws it when they land.
+  // A picture is worth showing without a press first: ask for the bytes a beat
+  // after the bubble appears, and the signal below redraws it when they land.
+  // The abort on cleanup is what keeps a fast scroll through a long thread from
+  // queueing a download for every image it passed.
   effect(() => {
     const name = props.fileName;
     if (!name || props.uri) return;
-    void ensure(name, props.alt).catch(() => {});
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void ensure(name, props.alt, { signal: controller.signal }).catch(() => {});
+    }, 150);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   });
 
   /** Reads the media signal, so it refreshes when the bytes land. */
@@ -46,6 +55,8 @@ export function ImageBubble(props: {
       props.onError?.(t("chat.mediaUnavailable"));
       return;
     }
+    // A press is a promise the user is waiting on: a failed attempt is tried again.
+    retryMedia(props.fileName);
     void ensure(props.fileName, props.alt)
       .then((path) => {
         if (!path) {

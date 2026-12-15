@@ -553,19 +553,26 @@ function App() {
     return () => clearInterval(timer);
   });
 
-  // Switching a filter re-reads the list with that `filterType`.
+  // Switching a filter re-reads the list with that `filterType`; the request
+  // for the filter before it is cancelled, not left to land on the wrong list.
   effect(() => {
     filter();
     if (live()) refreshList().catch(() => {});
     return () => cancelList();
   });
 
-  // Menu-bar clicks arrive through the nshm's queue (80ms is imperceptible).
+  // Menu-bar clicks arrive through the nshm's queue. The panel hidden, the
+  // user is not looking at it: a slower poll is still under a third of a
+  // second, and halves the FFI traffic a hidden tray makes all day.
   effect(() => {
     if (!isAvailable) return;
-    const timer = setInterval(() => {
+    let timer: number | undefined;
+    const tick = () => {
       refreshFaceCount();
       const click = pollFaceClick();
+      // The next one sooner while the panel is up (a second click on the same
+      // face closes it), later while it is down.
+      schedule(panelOpen ? 100 : 350);
       if (!click) return;
       const anchor = { origin: { x: click.x, y: click.y }, size: { width: click.w, height: click.h } };
 
@@ -597,8 +604,14 @@ function App() {
       if (panelOpen) place(anchor);
       else showPanel(anchor);
       open(click.id);
-    }, 80);
-    return () => clearInterval(timer);
+    };
+    const schedule = (ms: number) => {
+      timer = setTimeout(tick, ms);
+    };
+    schedule(80);
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+    };
   });
 
   effect(() => () => clearFaces());
