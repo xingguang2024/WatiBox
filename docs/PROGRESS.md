@@ -125,6 +125,7 @@
 
 15. **Rust 手写 base64/json/percent-decode**：`json_string` 不转义控制字符，`file_path` 按单字节解码把中文路径变成乱码：→ `base64` + `serde_json` crate，UTF-8 正确解码，4 个单元测试；删除脚手架 `Badge/Counter/Format` 和 `nsh-base` 依赖（lock 文件少了 680 行）；clippy `-D warnings` 零告警。
 16. **20 处硬编码中文**（`未命名`、`加载中…`、`回应失败`…）：→ 17 个 key × 8 种语言。
+17. **聊天无虚拟化，`Scroll + Each` 全量渲染，手动维护滚动锚点**（`lastOffset/contentHeight/anchorOffset` 四个模块级变量 + `onScroll/onLayout` 联动）：→ 换成 nsh `List inverted`，只有视口附近的行存在；打开即停在最新，新消息到达时保持阅读位置，旧页由 `onLoadMore` 在接近顶部时自动加载（`footer` 在 inverted 列表里就是视觉顶部，放"更早的消息"按钮）。删掉约 60 行锚点代码。macOS 实机截图验证：打开停在最新、滚上去自动加载三页、日期分隔符在正确的位置。
 
 ### 测试
 

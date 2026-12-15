@@ -1,5 +1,5 @@
 import { t, tf } from "../i18n";
-import { effect, Image, Picker, Scroll, signal, Text, View } from "nsh";
+import { effect, Image, List, Picker, signal, Text, View } from "nsh";
 import { clock, dayLabel, linkify, preview as shorten, windowLeft, type TextSegment } from "../format";
 import { currentChannel, draft, live, retry, sendFileDemo, sendTemplateDemo, sendVoiceDemo } from "../state";
 import { submit } from "../actions";
@@ -39,26 +39,8 @@ import { Avatar } from "./Avatar";
 import { Composer } from "./Composer";
 import { TemplateMessage } from "./Template";
 
-/** Only the members of `ScrollRef` this file uses. */
-interface ScrollBody {
-  scrollToEnd(options?: { animated?: boolean }): void;
-  scrollTo(options: { x?: number; y?: number; animated?: boolean }): void;
-}
-
-let body: ScrollBody | null = null;
-
-/**
- * Scrolling up into the history: the offset and the content's height are kept
- * so that a page arriving above the viewport can be absorbed without the
- * messages on screen moving.
- */
-let lastOffset = 0;
-let contentHeight = 0;
-let anchorOffset: number | null = null;
-let anchorHeight = 0;
-
-/** Within this many points of the top, the next page is asked for. */
-const OLDER_THRESHOLD = 90;
+/** Messages from one side within this window render as one run. */
+const GROUP_MS = 5 * 60_000;
 
 const picker = signal(false);
 const actions = signal(false);
@@ -81,9 +63,6 @@ function stopMicWatch(): void {
   }
 }
 
-/** Messages from one side within this window render as one run. */
-const GROUP_MS = 5 * 60_000;
-
 interface Row {
   id: string;
   day?: string;
@@ -97,6 +76,16 @@ function dayKey(at: number): string {
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 }
 
+/**
+ * The rows the list draws, newest first.
+ *
+ * The list is inverted (item 0 at the bottom, chat style), so it is fed in
+ * reverse: the newest message is index 0. Grouping is worked out in reading
+ * order and the result is turned around; a day's separator, which reading
+ * order puts before that day's first message, is moved to sit before that
+ * day's messages once reversed too (otherwise it would read as the separator
+ * of the day before).
+ */
 function buildRows(messages: Message[]): Row[] {
   const rows: Row[] = [];
 
@@ -105,17 +94,27 @@ function buildRows(messages: Message[]): Row[] {
     const prev = messages[i - 1];
     const next = messages[i + 1];
 
+    const first = !prev || !sameRun(prev, m) || m.at - prev.at > GROUP_MS || dayKey(prev.at) !== dayKey(m.at);
+    const last = !next || !sameRun(m, next) || next.at - m.at > GROUP_MS || dayKey(next.at) !== dayKey(m.at);
+
     if (!prev || dayKey(prev.at) !== dayKey(m.at)) {
       rows.push({ id: `day_${dayKey(m.at)}`, day: dayLabel(m.at) });
     }
 
-    const first = !prev || !sameRun(prev, m) || m.at - prev.at > GROUP_MS || dayKey(prev.at) !== dayKey(m.at);
-    const last = !next || !sameRun(m, next) || next.at - m.at > GROUP_MS || dayKey(next.at) !== dayKey(m.at);
-
     rows.push({ id: m.id, message: m, first, last });
   }
 
-  return rows;
+  // Newest first, and each day's separator in front of its own messages: in
+  // reading order the separator precedes the day; reversed, it would trail it.
+  const out: Row[] = [];
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i];
+    if (row.day) continue;
+    out.push(row);
+    const before = rows[i - 1];
+    if (before?.day) out.push(before);
+  }
+  return out;
 }
 
 /** A system row (a ticket event, a private note) stands alone; bubbles group by side. */
@@ -145,14 +144,8 @@ export function Chat(props: { onBack: () => void }) {
   const channel = () => currentChannel();
 
   // Keep the newest message in view when the channel changes or one arrives.
-  effect(() => {
-    const c = currentChannel();
-    if (!c) return;
-    c.id;
-    c.messages.length;
-    const timer = setTimeout(() => body?.scrollToEnd({ animated: false }), 0);
-    return () => clearTimeout(timer);
-  });
+  // (handled by the inverted List: it starts at the end and keeps its distance
+  // from it as content grows)
 
   // A voice note that could not play says so in the composer's error line.
   effect(() => {
@@ -459,79 +452,56 @@ function openMenu(m: Message, at?: { x: number; y: number }): void {
         </View>
       </View>
 
-      <Scroll
+      {/* The thread is a recycling list, newest at the bottom: only the rows
+          near the viewport exist, so a long history costs what is on screen.
+          Inverted, it opens at the newest and keeps its distance from the end
+          as messages arrive — the reader is not pulled down while reading. */}
+      <List
         testID="chat-body"
-        ref={(node) => {
-          body = node;
-        }}
+        each={rows()}
+        keyExtractor={(row) => row.id}
+        inverted
+        estimatedItemSize={56}
         scrollbar={false}
         style={{ flex: 1 }}
-        onScroll={(e) => {
-          lastOffset = e.offset.y;
-          contentHeight = e.contentSize.height;
-          if (e.offset.y <= OLDER_THRESHOLD && hasOlder() && !loadingOlder()) {
-            anchorOffset = lastOffset;
-            anchorHeight = contentHeight;
-            // On failure nothing arrives above, so the anchor `onLayout` would
-            // have consumed is cleared here instead; left set, the next layout
-            // would jump the reader somewhere random.
-            loadOlder().catch((error) => {
-              anchorOffset = null;
-              attachError.set(t("chat.olderFailed"));
-            });
-          }
-        }}
         contentStyle={{ paddingTop: 6, paddingBottom: 10 }}
-      >
-        <View
-          onLayout={(e) => {
-            const height = e.bounds.size.height;
-            // A page arrived above the viewport: put the scroll back where the
-            // reader was, now that the content above them is taller.
-            if (anchorOffset !== null && height !== anchorHeight) {
-              const next = anchorOffset + (height - anchorHeight);
-              body?.scrollTo({ y: next, animated: false });
-              lastOffset = next;
-              anchorOffset = null;
-            }
-            contentHeight = height;
-          }}
-          style={{ flexGrow: 1, justifyContent: "flex-end" }}
-        >
-        {loadingOlder() ? (
-          <View style={{ alignItems: "center", paddingTop: 8, paddingBottom: 2 }}>
-            <Text style={{ fontSize: 9.5, color: p.faint }}>{t("chat.loadingOlder")}</Text>
-          </View>
-        ) : hasOlder() ? (
-          <View
-            onPress={() => {
-              // Short threads cannot be scrolled, so the page stays one press away.
-              anchorOffset = lastOffset;
-              anchorHeight = contentHeight;
-              loadOlder().catch((error) => {
-                anchorOffset = null;
-                attachError.set(t("chat.olderFailed"));
-              });
-            }}
-            style={{ alignItems: "center", paddingTop: 8, cursor: "pointer" }}
-          >
-            <View
-              style={{
-                paddingHorizontal: 9,
-                paddingVertical: 3,
-                borderRadius: 9,
-                backgroundColor: p.chip,
-              }}
-              hoverStyle={{ backgroundColor: p.hair }}
-            >
-              <Text style={{ fontSize: 9.5, color: p.sub }}>{t("chat.older")}</Text>
+        // In an inverted list the "end" is the top, where the older messages
+        // are: one page is asked for as it comes near, once per approach.
+        onLoadMore={() => {
+          if (!hasOlder() || loadingOlder()) return;
+          loadOlder().catch(() => attachError.set(t("chat.olderFailed")));
+        }}
+        footer={
+          loadingOlder() ? (
+            <View style={{ alignItems: "center", paddingTop: 8, paddingBottom: 2 }}>
+              <Text style={{ fontSize: 9.5, color: p.faint }}>{t("chat.loadingOlder")}</Text>
             </View>
-          </View>
-        ) : null}
-
-        <Each of={rows()} key={(row) => row.id}>
-          {(row) => {
-            const r = row();
+          ) : hasOlder() ? (
+            // Short threads cannot be scrolled, so the page stays one press away.
+            <View
+              onPress={() => {
+                if (loadingOlder()) return;
+                loadOlder().catch(() => attachError.set(t("chat.olderFailed")));
+              }}
+              style={{ alignItems: "center", paddingTop: 8, paddingBottom: 2, cursor: "pointer" }}
+            >
+              <View
+                style={{
+                  paddingHorizontal: 9,
+                  paddingVertical: 3,
+                  borderRadius: 9,
+                  backgroundColor: p.chip,
+                }}
+                hoverStyle={{ backgroundColor: p.hair }}
+              >
+                <Text style={{ fontSize: 9.5, color: p.sub }}>{t("chat.older")}</Text>
+              </View>
+            </View>
+          ) : null
+        }
+      >
+        {(row) => {
+          const r = row();
 
             if (r.day) {
               return (
@@ -676,9 +646,7 @@ function openMenu(m: Message, at?: { x: number; y: number }): void {
             );
 
           }}
-        </Each>
-        </View>
-      </Scroll>
+      </List>
 
       {closed() ? (
         <View

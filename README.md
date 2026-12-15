@@ -93,6 +93,11 @@ tools/                  screenshot and drop-a-file tests
   sheet open and the reason on it.
 - **Media downloads are gated** (`media.ts`: 4 at a time, cancelled when the bubble scrolls away) and the
   cache is trimmed to 500 MB by the nshm. A dropped file over 64 MB is refused before it is read.
+- **The thread is an inverted `List`** (`src/ui/Chat.tsx`): newest at index 0, which the list puts at the bottom and
+  opens at. Feed it newest first (`buildRows` reverses for you, and moves each day's separator in front of its own
+  messages). `footer` is the *top* in an inverted list — that is where the "Earlier messages" button lives — and
+  `onLoadMore` fires near the top, i.e. for the older page. The list keeps its distance from the end as messages
+  arrive, so there is no `scrollToEnd` and no scroll anchor to maintain.
 - **Every user-visible string goes through `i18n.ts`**, with the key in `locales.ts` for each language; a
   missing translation falls back to English, so adding the English key is the minimum.
 - The API is an internal UI contract with no compatibility promise: `live.ts` treats every field as optional and
