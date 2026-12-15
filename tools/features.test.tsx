@@ -6,7 +6,8 @@ test("search narrows the list", async () => {
   const app = await open("../App.tsx", { width: 392, height: 560 });
 
   await app.type("Search chats", "josh");
-  await app.wait(150);
+  // The search is debounced (200 ms): one round trip per pause in typing.
+  await app.wait(350);
 
   expect(app.texts()).toContain("Josh Kim");
   expect(app.texts()).not.toContain("Ana Duarte");

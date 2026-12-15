@@ -6,8 +6,9 @@ import { saveSettings } from "../settings";
 import { palette, themeMode, type ThemeMode } from "../theme";
 import { WatiConfig } from "./WatiConfig";
 
-/** Language, theme and the Wati session — the gear in the footer opens this. */
-export function SettingsSheet(props: { onClose: () => void }) {
+/** Language, theme and the Wati session — the gear in the footer opens this.
+ * `reason` is set when the sheet opened on its own (the session ended). */
+export function SettingsSheet(props: { onClose: () => void; reason?: string }) {
   const p = palette();
   const shown = appears();
   const currentLabel = () => LANGUAGES.find((item) => item.id === lang())?.label ?? "English";
@@ -95,6 +96,11 @@ export function SettingsSheet(props: { onClose: () => void }) {
 
         <View style={{ gap: 6 }}>
           <SectionLabel text={t("settings.wati")} />
+          {props.reason ? (
+            <Text testID="settings-session-lost" style={{ fontSize: 10.5, lineHeight: 15, color: p.danger }}>
+              {props.reason}
+            </Text>
+          ) : null}
           <WatiConfig onDone={props.onClose} />
         </View>
       </Scroll>

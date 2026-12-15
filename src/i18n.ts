@@ -32,6 +32,8 @@ export const en = {
   "app.demo": "Demo data · not connected",
   "app.openInbox": "Open inbox",
   "app.quit": "Quit WatiBox",
+  "app.crashed": "The panel hit an error",
+  "app.restartPanel": "Start again",
 
   // filters
   "filter.all": "All",

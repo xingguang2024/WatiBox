@@ -1,12 +1,14 @@
-import { colorScheme, effect, keymap, mount, Scroll, signal, Text, View } from "nsh";
+import { colorScheme, effect, ErrorBoundary, keymap, mount, Scroll, signal, Text, View } from "nsh";
 import { Application, displays, GlobalShortcut, isAvailable, Menu, Window } from "nsh/desktop";
 import type { WindowRef } from "nsh/desktop";
+import { sessionLost } from "./src/api";
 import { clearFaces, pollFaceClick, refreshFaceCount, shakeFace, syncFaces } from "./src/faces";
 import { FILTERS } from "./src/filters";
 import { isRtl, tf, t } from "./src/i18n";
 import { loadSettings } from "./src/settings";
-import { clearSearch, hasOlder, listToken, loadCounts, loadMoreList, runSearch, searchHits } from "./src/live";
+import { cancelList, clearSearch, disconnect, hasOlder, listToken, loadCounts, loadMoreList, runSearch, searchHits } from "./src/live";
 import { Input, Tooltip } from "nsh/base";
+import { log, messageOf } from "./src/log";
 import { MOTION, MOTION as M } from "./src/motion";
 import { signalrConnected } from "./src/signalr";
 import { connect as connectLive, loadFirstPage, openThread, refreshList } from "./src/live";
@@ -50,6 +52,8 @@ function presentChannels(): ChannelType[] {
 }
 
 const sheet = signal(false);
+/** Why the settings sheet opened on its own: a session that ended, a connect that failed. */
+const sheetReason = signal("");
 
 let panelRef: WindowRef | null = null;
 let panelOpen = false;
@@ -288,7 +292,8 @@ function ListPane() {
           value={search()}
           onChange={(e) => {
             search.set(e.value);
-            void runSearch(e.value);
+            // Debounced inside; one round trip per pause in typing.
+            runSearch(e.value);
           }}
           placeholder={t("app.search")}
           style={{ flex: 1, fontSize: 11.5, color: p.text }}
@@ -368,7 +373,10 @@ function ListPane() {
         ) : null}
         <View
           testID="settings-button"
-          onPress={() => sheet.set(true)}
+          onPress={() => {
+            sheetReason.set("");
+            sheet.set(true);
+          }}
           style={{
             width: 22,
             height: 22,
@@ -419,8 +427,25 @@ function Panel() {
           overflow: "hidden",
         }}
       >
-        {view() === "chat" ? <Chat onBack={backToList} /> : <ListPane />}
-        {sheet() ? <SettingsSheet onClose={() => sheet.set(false)} /> : null}
+        {/* A render that throws would otherwise take the whole window down with
+            nothing shown; the boundary keeps the shell and says what happened. */}
+        <ErrorBoundary
+          fallback={(error, reset) => (
+            <View style={{ flex: 1, padding: 20, gap: 10, alignItems: "flex-start", justifyContent: "center" }}>
+              <Text style={{ fontSize: 12, fontWeight: "600", color: p.danger }}>{t("app.crashed")}</Text>
+              <Text style={{ fontSize: 10.5, lineHeight: 15, color: p.sub }}>{messageOf(error)}</Text>
+              <View
+                onPress={reset}
+                style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, backgroundColor: p.accentSoft, cursor: "pointer" }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: "600", color: p.accent }}>{t("app.restartPanel")}</Text>
+              </View>
+            </View>
+          )}
+        >
+          {view() === "chat" ? <Chat onBack={backToList} /> : <ListPane />}
+          {sheet() ? <SettingsSheet reason={sheetReason()} onClose={() => sheet.set(false)} /> : null}
+        </ErrorBoundary>
       </View>
     </View>
   );
@@ -437,7 +462,8 @@ function App() {
   });
 
   // Reuse the last session on launch; if it is stale, stay on demo data and
-  // let the footer's 连接 Wati sheet take over.
+  // let the footer's connect sheet take over — with the reason on it, so a
+  // stale token is not a silent failure.
   effect(() => {
     let cancelled = false;
     (async () => {
@@ -445,13 +471,32 @@ function App() {
       if (!saved || cancelled) return;
       try {
         await connectLive(saved);
-      } catch {
-        // expired or unreachable: the demo list stays
+      } catch (error) {
+        // expired or unreachable: the demo list stays, the sheet says why
+        log.warn("session", "saved session did not connect", error);
+        if (!cancelled) {
+          sheetReason.set(messageOf(error));
+          sheet.set(true);
+          showPanel(null);
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
+  });
+
+  // The token could not be refreshed (REST 401 twice, or the hub's AuthError
+  // with nothing to refresh with): back to demo data and the connect sheet.
+  effect(() => {
+    const reason = sessionLost();
+    if (!reason) return;
+    log.warn("session", "session lost", reason);
+    if (live()) disconnect();
+    sheetReason.set(reason);
+    sheet.set(true);
+    showPanel(null);
+    sessionLost.set("");
   });
 
   // SignalR drives updates; the timer is only a safety net (and the only
@@ -512,6 +557,7 @@ function App() {
   effect(() => {
     filter();
     if (live()) refreshList().catch(() => {});
+    return () => cancelList();
   });
 
   // Menu-bar clicks arrive through the nshm's queue (80ms is imperceptible).

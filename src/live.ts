@@ -8,7 +8,8 @@
 import { t, type Key } from "./i18n";
 import { signal } from "nsh";
 import * as api from "./api";
-import { TimeoutError, UnauthorizedError } from "./api";
+import { AbortedError, TimeoutError, UnauthorizedError } from "./api";
+import { log } from "./log";
 import {
   appendChannels,
   appendLocal,
@@ -628,14 +629,30 @@ function str(value: unknown): string {
 }
 
 async function withAuth<T>(fn: () => Promise<T>): Promise<T> {
+  let first: unknown;
   try {
     await api.ensureFresh();
     return await fn();
   } catch (error) {
-    if (!(error instanceof UnauthorizedError)) throw error;
-    const token = await api.refreshToken();
-    if (!token) throw new Error(t("err.expired"));
+    first = error;
+  }
+  if (!(first instanceof UnauthorizedError)) throw first;
+
+  // One refresh for every request that got the same 401 (api single-flights it).
+  const token = await api.refreshToken();
+  if (!token) {
+    // The session is over: the panel goes back to demo data and says why.
+    api.sessionLost.set(t("err.expired"));
+    throw new Error(t("err.expired"));
+  }
+  try {
     return await fn();
+  } catch (error) {
+    if (error instanceof UnauthorizedError) {
+      api.sessionLost.set(t("err.expired"));
+      throw new Error(t("err.expired"));
+    }
+    throw error;
   }
 }
 
@@ -727,7 +744,12 @@ export async function connect(session: Session): Promise<number | null> {
   // `conversations/list` swings between 2s and over a minute on the live
   // deployment, so the session is proved with `auth/profile` (0.3s) and the
   // list arrives behind it; the panel shows that it is loading.
-  await withAuth(() => api.getProfile());
+  try {
+    await withAuth(() => api.getProfile());
+  } catch (error) {
+    log.warn("session", "connect failed", error);
+    throw error;
+  }
 
   // The demo rows stand in for a list; once the session is real they have to
   // go, or the panel looks connected while showing made-up conversations.
@@ -748,19 +770,29 @@ export async function loadFirstPage(): Promise<void> {
   listLoading.set(true);
   listError.set("");
 
+  // A newer request (another filter, a reconnect) owns the list now; this one
+  // stops writing the moment its number passes.
+  const mine = ++listSeq;
+  const controller = newListAbort();
+
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const res = await withAuth(() => api.listConversations(60, undefined, filter()));
+      const res = await withAuth(() =>
+        api.listConversations(60, undefined, filter(), { signal: controller.signal }),
+      );
+      if (mine !== listSeq) return;
       const rows = res.conversations ?? res.result ?? [];
       replaceChannels(rows.map(toChannel));
       listToken.set(res.continuationToken ?? null);
       listLoading.set(false);
       return;
     } catch (error) {
+      if (error instanceof AbortedError || mine !== listSeq) return;
       const timeout = error instanceof TimeoutError;
       if (!timeout || attempt === 1) {
         listError.set(error instanceof Error ? error.message : String(error));
         listLoading.set(false);
+        log.warn("list", "first page failed", error);
         return;
       }
     }
@@ -770,19 +802,48 @@ export async function loadFirstPage(): Promise<void> {
 /** Guards the poll: a 45s read plus a 20s poll timer would otherwise stack. */
 let refreshing = false;
 
+/** Every list-shaped request takes a number; a stale answer is dropped, not shown. */
+let listSeq = 0;
+let listAbort: AbortController | null = null;
+
+/** A fresh controller for the request about to go out; the one before it is cancelled. */
+function newListAbort(): AbortController {
+  listAbort?.abort();
+  listAbort = new AbortController();
+  return listAbort;
+}
+
+/** Cancels the list request in flight (the session ended, the filter changed). */
+export function cancelList(): void {
+  listSeq += 1;
+  listAbort?.abort();
+  listAbort = null;
+}
+
 export async function refreshList(): Promise<void> {
   // The first page has its own retry; a poll while it runs would double the load.
   if (!liveMode() || refreshing || listLoading()) return;
   refreshing = true;
+  const mine = ++listSeq;
+  const controller = newListAbort();
   try {
-    const res = await withAuth(() => api.listConversations(60, undefined, filter()));
+    const res = await withAuth(() =>
+      api.listConversations(60, undefined, filter(), { signal: controller.signal }),
+    );
+    if (mine !== listSeq) return;
     const rows = res.conversations ?? res.result ?? [];
-    if (rows.length === 0 && channels().length > 0) return; // a gated filter returns empty, not "no chats"
+    // The server names what it is holding back: an empty page with conversations
+    // behind a gate is not "nothing matches". Without that flag an empty page
+    // is a real empty page, and the list has to show it.
+    if (rows.length === 0 && (res.unavailableConversationCount ?? 0) > 0) return;
     listToken.set(res.continuationToken ?? null);
     mergeChannels(rows.map(toChannel));
     if (listError()) listError.set("");
+  } catch (error) {
+    if (error instanceof AbortedError) return;
+    log.debug("list", "refresh failed", error);
   } finally {
-    refreshing = false;
+    if (mine === listSeq) refreshing = false;
   }
 }
 
@@ -1115,11 +1176,14 @@ export async function assignCurrent(agentId: string, name: string): Promise<void
 
 export function disconnect(): void {
   stopSignalR();
+  cancelList();
+  clearSearch();
   resetSessionState();
   api.setSession(null);
   liveMode.set(false);
   selectedId.set(null);
   backToList();
+  log.info("session", "disconnected");
 }
 
 // ---- pages ---------------------------------------------------------------
@@ -1204,11 +1268,22 @@ export async function loadOlder(): Promise<void> {
 export async function loadMoreList(): Promise<void> {
   const token = listToken();
   if (!liveMode() || !token) return;
-  const res = await withAuth(() => api.listConversations(60, token, filter()));
-  const rows = res.conversations ?? res.result ?? [];
-  listToken.set(res.continuationToken ?? null);
-  // Not `mergeChannels`: that replaces the list, which would drop page one.
-  if (rows.length > 0) appendChannels(rows.map(toChannel));
+  const mine = listSeq;
+  try {
+    const res = await withAuth(() =>
+      api.listConversations(60, token, filter(), { signal: listAbort?.signal ?? null }),
+    );
+    // The filter changed under the request: page two belongs to a list nobody sees.
+    if (mine !== listSeq) return;
+    const rows = res.conversations ?? res.result ?? [];
+    listToken.set(res.continuationToken ?? null);
+    // Not `mergeChannels`: that replaces the list, which would drop page one.
+    if (rows.length > 0) appendChannels(rows.map(toChannel));
+  } catch (error) {
+    if (error instanceof AbortedError) return;
+    log.debug("list", "load more failed", error);
+    throw error;
+  }
 }
 
 // ---- search --------------------------------------------------------------
@@ -1227,8 +1302,23 @@ export function knownChannelIds(): string[] {
   return [...ids];
 }
 
-/** Server search, with a local filter as the fallback. */
-export async function runSearch(query: string): Promise<void> {
+/** Server search, with a local filter as the fallback.
+ *
+ * Debounced: one round trip per pause in typing, not one per key. */
+const SEARCH_DEBOUNCE = 200;
+let searchTimer: number | undefined;
+let searchSeq = 0;
+let searchAbort: AbortController | null = null;
+
+export function runSearch(query: string): void {
+  if (searchTimer !== undefined) clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    searchTimer = undefined;
+    void searchNow(query);
+  }, SEARCH_DEBOUNCE);
+}
+
+async function searchNow(query: string): Promise<void> {
   const q = needle(query);
   if (!q) {
     searchHits.set(null);
@@ -1252,19 +1342,37 @@ export async function runSearch(query: string): Promise<void> {
     return;
   }
 
+  const mine = ++searchSeq;
+  searchAbort?.abort();
+  const controller = new AbortController();
+  searchAbort = controller;
+
   searching.set(true);
   try {
-    const res = await withAuth(() => api.searchConversations(q, filter(), channelIds));
+    const res = await withAuth(() =>
+      api.searchConversations(q, filter(), channelIds, undefined, { signal: controller.signal }),
+    );
+    if (mine !== searchSeq) return;
     const rows = res.conversations ?? res.result ?? [];
     searchHits.set(rows.length > 0 ? rows.map(toChannel) : local());
-  } catch {
+  } catch (error) {
+    if (error instanceof AbortedError || mine !== searchSeq) return;
+    log.debug("search", "server search failed, showing local hits", error);
     searchHits.set(local());
   } finally {
-    searching.set(false);
+    if (mine === searchSeq) searching.set(false);
   }
 }
 
 export function clearSearch(): void {
+  if (searchTimer !== undefined) {
+    clearTimeout(searchTimer);
+    searchTimer = undefined;
+  }
+  searchSeq += 1;
+  searchAbort?.abort();
+  searchAbort = null;
+  searching.set(false);
   searchHits.set(null);
 }
 

@@ -61,15 +61,17 @@ jobs:
           rustc -vV
           cargo -V
 
-      # - name: Type check
-      #   run: nsh check
+      # `nsh check` compiles the nshm; with `CARGO_PROFILE_RUNNER_STRIP=false`
+      # the same target dir serves the package step, so this is not a second build.
+      - name: Type check
+        run: CARGO_PROFILE_RUNNER_STRIP=false nsh check
 
       # `tools/drop.test.tsx` drops this exact 69-byte file on the thread.
-      # - name: Fixture for the drop test
-      #   run: printf '%%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%%%EOF\n' > /tmp/wati-drop-test.pdf
+      - name: Fixture for the drop test
+        run: printf '%%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%%%EOF\n' > /tmp/wati-drop-test.pdf
 
-      # - name: Tests
-      #   run: nsh test
+      - name: Tests
+        run: CARGO_PROFILE_RUNNER_STRIP=false nsh test
 
       # No `--arch`: the package matches the runner's own processor, so the job
       # works on arm64 and Intel images alike. For one binary on both, add

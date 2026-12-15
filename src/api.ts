@@ -4,6 +4,8 @@
 // server sends is treated as optional and mapped defensively in live.ts.
 
 import { t } from "./i18n";
+import { signal } from "nsh";
+import { log, messageOf } from "./log";
 import { saveSession, type Session } from "./session";
 
 export class UnauthorizedError extends Error {}
@@ -18,10 +20,27 @@ export class HttpError extends Error {
   }
 }
 
+/** The caller went away before the answer (a newer list request, a closed thread). */
+export class AbortedError extends Error {
+  constructor() {
+    super("aborted");
+    this.name = "AbortError";
+  }
+}
+
+/**
+ * Raised when the token could not be refreshed: the session is over. `live.ts`
+ * listens for it and takes the panel back to demo data, so the user sees the
+ * connect sheet instead of a panel that looks connected and fails every write.
+ */
+export const sessionLost = signal("");
+
 let session: Session | null = null;
 
 export function setSession(next: Session | null): void {
   session = next;
+  // A refresh in flight belongs to the session that started it.
+  refreshing = null;
 }
 
 export function currentSession(): Session | null {
@@ -115,15 +134,36 @@ function endpoint(path: string): string {
 
 /** The live API answers in 2s, 18s, then 3s: a fixed 20s cap failed a third of the time. */
 const REQUEST_TIMEOUT = 45_000;
+/** Writes should not sit as long as a slow read: the user pressed Send. */
+const WRITE_TIMEOUT = 20_000;
+/** The refresh endpoint is fast when it works; hanging is how it fails. */
+const REFRESH_TIMEOUT = 15_000;
+
+export interface RequestOptions {
+  timeoutMs?: number;
+  /** Cancels the request; rejects with `AbortedError`, which callers treat as "no answer". */
+  signal?: AbortSignal | null;
+}
+
+function aborted(signal: AbortSignal | null | undefined): boolean {
+  return Boolean(signal?.aborted);
+}
 
 async function request<T>(
   method: "GET" | "POST" | "DELETE",
   path: string,
   body?: unknown,
-  timeoutMs: number = REQUEST_TIMEOUT,
+  options: RequestOptions = {},
 ): Promise<T> {
+  if (!session) throw new Error("no_session");
+  if (aborted(options.signal)) throw new AbortedError();
+
+  const timeoutMs = options.timeoutMs ?? (method === "GET" ? REQUEST_TIMEOUT : WRITE_TIMEOUT);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const cancel = () => controller.abort();
+  options.signal?.addEventListener("abort", cancel);
+  const timer = setTimeout(cancel, timeoutMs);
+  const started = Date.now();
 
   try {
     const res = await fetch(endpoint(path), {
@@ -142,42 +182,83 @@ async function request<T>(
 
     return (await res.json()) as T;
   } catch (error) {
+    if (aborted(options.signal)) throw new AbortedError();
     // An abort is ours, not the server's: say how long we waited.
     if (error instanceof Error && (error.name === "AbortError" || /abort/i.test(error.message))) {
+      log.warn("api", `${method} ${path} timed out`, `${Math.round(timeoutMs / 1000)}s`);
       throw new TimeoutError(`${t("err.timeout")} (${Math.round(timeoutMs / 1000)}s)`);
+    }
+    if (error instanceof UnauthorizedError || error instanceof HttpError) {
+      log.info("api", `${method} ${path}`, `${error instanceof HttpError ? error.status : 401} in ${Date.now() - started}ms`);
+    } else {
+      log.error("api", `${method} ${path} failed`, error);
     }
     throw error;
   } finally {
     clearTimeout(timer);
+    options.signal?.removeEventListener("abort", cancel);
   }
 }
 
-/** POST /api/v1/accounts/refreshToken — keeps the same token until it expires. */
+/** POST /api/v1/accounts/refreshToken — keeps the same token until it expires.
+ *
+ * One refresh at a time: `loadCounts` alone sends six requests, and six 401s
+ * used to mean six refreshes, each rewriting the stored session. */
+let refreshing: Promise<string | null> | null = null;
+
 export async function refreshToken(): Promise<string | null> {
   if (!session) return null;
+  if (refreshing) return refreshing;
 
-  const res = await fetch(endpoint("/api/v1/accounts/refreshToken"), {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${session.token}`,
-    },
-    body: "{}",
-  });
-  if (!res.ok) return null;
+  const owner = session;
+  refreshing = (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT);
+    try {
+      const res = await fetch(endpoint("/api/v1/accounts/refreshToken"), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${owner.token}`,
+        },
+        body: "{}",
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        log.warn("session", "refresh refused", res.status);
+        return null;
+      }
 
-  const data = (await res.json()) as {
-    profile?: { token?: string };
-    token?: string;
-    result?: { token?: string };
-  };
-  const next = data.profile?.token ?? data.token ?? data.result?.token ?? null;
-  if (next) {
-    session.token = next;
-    session.expiresAt = Date.now() + 30 * 60_000;
-    await saveSession(session);
-  }
-  return next;
+      const data = (await res.json()) as {
+        profile?: { token?: string };
+        token?: string;
+        result?: { token?: string };
+      };
+      const next = data.profile?.token ?? data.token ?? data.result?.token ?? null;
+      if (!next) {
+        log.warn("session", "refresh answered without a token");
+        return null;
+      }
+
+      // A disconnect or reconnect while the refresh was out: the token is for
+      // a session nobody is using.
+      if (currentSession() !== owner) return next;
+
+      owner.token = next;
+      owner.expiresAt = Date.now() + 30 * 60_000;
+      await saveSession(owner);
+      log.info("session", "token refreshed");
+      return next;
+    } catch (error) {
+      log.error("session", "refresh failed", error);
+      return null;
+    } finally {
+      clearTimeout(timer);
+      refreshing = null;
+    }
+  })();
+
+  return refreshing;
 }
 
 /** Refreshes when the token is within 5 minutes of expiry (dev tokens live 30). */
@@ -196,7 +277,12 @@ export function getProfile(): Promise<{ ok?: boolean; profile?: Record<string, u
 }
 
 /** POST /api/v3/conversations/list — `pageSize` is 1..200. */
-export function listConversations(pageSize = 50, continuationToken?: string, filterType = 0) {
+export function listConversations(
+  pageSize = 50,
+  continuationToken?: string,
+  filterType = 0,
+  options: RequestOptions = {},
+) {
   return request<{
     conversations?: ConversationRow[];
     result?: ConversationRow[];
@@ -209,7 +295,7 @@ export function listConversations(pageSize = 50, continuationToken?: string, fil
     pageSize,
     continuationToken,
     olderFirst: false,
-  });
+  }, options);
 }
 
 /** POST /api/v1/conversations/getbyconversation/{id} — reading it clears unread. */
@@ -348,6 +434,7 @@ export function searchConversations(
   filterType = 0,
   filterChannelIds: string[] = [],
   continuationToken?: string,
+  options: RequestOptions = {},
 ) {
   return request<{
     conversations?: ConversationRow[];
@@ -363,7 +450,7 @@ export function searchConversations(
     pageSize: 30,
     continuationToken,
     olderFirst: false,
-  });
+  }, options);
 }
 
 /** POST /api/v1/replies — the saved replies, paged like everything else. */
@@ -428,10 +515,14 @@ export function resendMessage(messageId: string) {
 }
 
 /** GET /api/file/download?fileName= — the bytes of an attachment, base64. */
-export async function downloadMedia(fileName: string): Promise<string> {
+export async function downloadMedia(fileName: string, options: RequestOptions = {}): Promise<string> {
   if (!session) throw new Error("no_session");
+  if (aborted(options.signal)) throw new AbortedError();
+
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+  const cancel = () => controller.abort();
+  options.signal?.addEventListener("abort", cancel);
+  const timer = setTimeout(cancel, options.timeoutMs ?? REQUEST_TIMEOUT);
 
   try {
     const res = await fetch(
@@ -446,11 +537,13 @@ export async function downloadMedia(fileName: string): Promise<string> {
     if (!res.ok) throw new HttpError(res.status);
     return Buffer.from(await res.arrayBuffer()).toString("base64");
   } catch (error) {
+    if (aborted(options.signal)) throw new AbortedError();
     if (error instanceof Error && (error.name === "AbortError" || /abort/i.test(error.message))) {
-      throw new TimeoutError(`${t("err.timeout")} (${Math.round(REQUEST_TIMEOUT / 1000)}s)`);
+      throw new TimeoutError(`${t("err.timeout")} (${Math.round((options.timeoutMs ?? REQUEST_TIMEOUT) / 1000)}s)`);
     }
     throw error;
   } finally {
     clearTimeout(timer);
+    options.signal?.removeEventListener("abort", cancel);
   }
 }
