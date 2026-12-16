@@ -777,7 +777,17 @@ async function onAuthLost(): Promise<void> {
 export async function renewIfDue(): Promise<void> {
   const session = api.currentSession();
   if (!liveMode() || !session || !isRefreshDue(session)) return;
-  await onAuthLost();
+  const outcome = await api.refreshSession();
+  if (outcome === "ok") {
+    // The hub holds the old token in its URL; re-open it on the new one. A
+    // transient failure leaves the working connection alone — its token has
+    // not expired yet, which is the point of renewing ahead of time.
+    const next = api.currentSession();
+    if (next) startSignalR({ host: next.host, tenantId: next.tenantId, token: next.token }, onAuthLost);
+  } else if (outcome === "rejected") {
+    stopSignalR();
+    api.sessionLost.set(t("err.expired"));
+  }
 }
 
 function subscribe(): void {
