@@ -130,6 +130,13 @@ impl MenuFaces {
         platform_faces::count()
     }
 
+    /// Gives one face its picture (a cached local file path); without one it
+    /// shows the tinted initials. The picture arrives after the faces, so the
+    /// strip is updated in place.
+    pub fn set_image(id: String, path: String) -> bool {
+        platform_faces::set_image(id, path)
+    }
+
     /// Draws one face shifted by `offset` points; TS runs the frames.
     pub fn shake(id: String, offset: f64) -> bool {
         platform_faces::shake(id, offset)

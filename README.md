@@ -17,9 +17,10 @@ nsh package --target macos
 
 ## What works
 
-- **Menu bar**: the faces of the busiest channels, stacked and overlapping, each with its name on hover; a face
-  wiggles when its channel gains unread messages. Left click opens the panel under it; right click gives
-  "open inbox / quit".
+- **Menu bar**: the faces of the busiest channels, stacked and overlapping, each with its name on hover; a
+  face wiggles when its channel gains unread messages. Left click opens the panel under it; right click
+  gives "open inbox / quit". A face with a picture shows the picture (downloaded into the media cache and
+  handed to the strip, cover-cropped into the circle); the initials are the fallback until it lands.
 - **Panel**: 392×560, drag anywhere on the header, fades in from the tray and out on blur.
 - **List**: 6 filter segments with counts, a search field, stacked avatar rail, load-more, all with hover/press motion.
 - **Chat**: text, files (picker or drag a file onto the thread — press one to open it, right-click for Finder),
@@ -97,7 +98,9 @@ tools/                  screenshot and drop-a-file tests
   minute tick; due at half the lifetime or five minutes out) rather than waiting for a 401.
 - **A contact picture is a URL or a file name** (`avatarOf` in `live.ts`): real tenants send both
   (`https://…` and `data/images/….jpg`). The file form downloads through the media cache like an
-  attachment; the URL form loads in the background over the tint. The menu-bar faces still draw initials.
+  attachment; the URL form loads in the background over the tint. The menu-bar strip takes the same
+  pictures (`MenuFaces.setImage`): `faces.ts` downloads them into the cache and pushes each path as it
+  lands, so a face becomes its picture in place without rebuilding the strip.
 - **Media downloads are gated** (`media.ts`: 4 at a time, cancelled when the bubble scrolls away) and the
   cache is trimmed to 500 MB by the nshm. A dropped file over 64 MB is refused before it is read.
 - **The thread is an inverted `List`** (`src/ui/Chat.tsx`): newest at index 0, which the list puts at the bottom and

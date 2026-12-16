@@ -10,6 +10,7 @@
 //! face's screen rect.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
@@ -19,7 +20,7 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{define_class, msg_send, AllocAnyThread, DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
-    NSBezierPath, NSColor, NSEvent, NSEventType, NSFont, NSScreen, NSStatusBar, NSStatusItem,
+    NSBezierPath, NSColor, NSEvent, NSEventType, NSFont, NSImage, NSScreen, NSStatusBar, NSStatusItem,
     NSTextAlignment, NSTextField, NSToolTipTag, NSTrackingArea, NSTrackingAreaOptions, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
@@ -52,6 +53,20 @@ impl Face {
             self.fg.1, self.fg.2
         )
     }
+}
+
+/// Contact pictures by conversation id: a local file path, written by TS once
+/// the bytes are in the media cache and read at draw time. `NSImage` itself
+/// is only built on the main thread (in `draw`). At most a handful of faces
+/// are ever on screen, so a Vec behind a mutex is the whole table.
+static IMAGE_PATHS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+fn image_path(id: &str) -> Option<String> {
+    IMAGE_PATHS.lock().ok()?.iter().rev().find(|(k, _)| k == id).map(|(_, v)| v.clone())
+}
+
+fn has_image(id: &str) -> bool {
+    IMAGE_PATHS.lock().map(|m| m.iter().any(|(k, _)| k == id)).unwrap_or(false)
 }
 
 static IDS: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -106,6 +121,27 @@ fn index_at(x: f64, count: usize) -> Option<usize> {
 
 /// The tray glyph from `assets/tray.svg`: a rounded speech bubble, a tail and
 /// three dots, drawn in label colour so it follows the menu bar's appearance.
+/// Draws `image` into `rect` cropped centre-cover (the caller clips to the circle).
+fn draw_cover(image: &NSImage, rect: NSRect) {
+    let size = image.size();
+    if size.width <= 0.0 || size.height <= 0.0 {
+        image.drawInRect(rect);
+        return;
+    }
+    let scale = (rect.size.width / size.width).max(rect.size.height / size.height);
+    let w = size.width * scale;
+    let h = size.height * scale;
+    image.drawInRect(NSRect::new(
+        NSPoint::new(rect.origin.x + (rect.size.width - w) / 2.0, rect.origin.y + (rect.size.height - h) / 2.0),
+        NSSize::new(w, h),
+    ));
+}
+
+/// Loads a cached picture file; `None` where there is no readable image there.
+fn load_image(path: &str) -> Option<Retained<NSImage>> {
+    NSImage::initWithContentsOfFile(NSImage::alloc(), &NSString::from_str(path))
+}
+
 fn draw_icon() {
     let x0 = PAD + 1.0;
     let y0 = (HEIGHT - 18.0) / 2.0;
@@ -148,6 +184,8 @@ struct StripIvars {
     count: RefCell<Option<Retained<NSTextField>>>,
     /** (index, dx) while a face shakes; TS runs the frames. */
     shake: Cell<Option<(usize, f64)>>,
+    /** Decoded pictures by conversation id, built on the main thread only. */
+    images: RefCell<HashMap<String, Retained<NSImage>>>,
 }
 
 define_class!(
@@ -177,6 +215,29 @@ define_class!(
                 // The panel's own avatar colours, handed in by the TS side.
                 NSColor::colorWithSRGBRed_green_blue_alpha(face.bg.0, face.bg.1, face.bg.2, 1.0).setFill();
                 NSBezierPath::bezierPathWithOvalInRect(rect).fill();
+
+                // The contact's picture, when TS has cached one by now: drawn
+                // into the circle (cover-cropped) over the tint, under the ring.
+                // The initials label sits above this in the view hierarchy, so
+                // hide it by position — the picture is opaque where it lands.
+                let image = {
+                    let cached = self.ivars().images.borrow().get(&face.id).cloned();
+                    match cached {
+                        Some(image) => Some(image),
+                        None => {
+                            let loaded = image_path(&face.id).as_deref().and_then(load_image);
+                            if let Some(image) = &loaded {
+                                self.ivars().images.borrow_mut().insert(face.id.clone(), image.clone());
+                            }
+                            loaded
+                        }
+                    }
+                };
+                if let Some(image) = image {
+                    let clip = NSBezierPath::bezierPathWithOvalInRect(rect);
+                    clip.addClip();
+                    draw_cover(&image, rect);
+                }
 
                 // Ring in the menu bar's colour: overlapping faces stay apart.
                 NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 1.0, 1.0, 0.85).setStroke();
@@ -287,6 +348,7 @@ impl StripView {
             labels: RefCell::new(Vec::new()),
             count: RefCell::new(None),
             shake: Cell::new(None),
+            images: RefCell::new(HashMap::new()),
         });
         unsafe { msg_send![super(this), initWithFrame: frame] }
     }
@@ -302,6 +364,12 @@ impl StripView {
         let mut labels = Vec::with_capacity(count);
         for face in faces.iter() {
             let label = NSTextField::labelWithString(&NSString::from_str(&face.initial), mtm);
+            // A face that already has a picture needs no initials over it: it
+            // is hidden here and stays in the vec so relayout keeps its place.
+            let has_picture = has_image(&face.id);
+            if has_picture {
+                label.setHidden(true);
+            }
             label.setFont(Some(&NSFont::boldSystemFontOfSize(9.0)));
             label.setTextColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(
                 face.fg.0, face.fg.1, face.fg.2, 1.0,
@@ -317,6 +385,16 @@ impl StripView {
         *self.ivars().labels.borrow_mut() = labels;
         *self.ivars().faces.borrow_mut() = faces;
         self.relayout();
+    }
+
+    /// Hides one face's initials now that its picture has landed.
+    fn hide_label(&self, id: &str) {
+        if let Some(index) = self.ivars().faces.borrow().iter().position(|f| f.id == id)
+            && let Some(label) = self.ivars().labels.borrow().get(index)
+        {
+            label.setHidden(true);
+        }
+        self.setNeedsDisplay(true);
     }
 
     /// The count label: created, re-worded or removed, then everything reflows.
@@ -499,6 +577,23 @@ fn apply(mtm: MainThreadMarker, faces: Vec<Face>, unread: u32, signature: String
         COUNT.store(faces.len() as u32, Ordering::Relaxed);
         *slot = Some(Strip { item, view, faces, signature });
     });
+}
+
+/// TS-side picture landing: `path` is the cached file for conversation `id`.
+/// Stored now, decoded on the main thread at the next draw.
+pub fn set_image(id: String, path: String) -> bool {
+    if let Ok(mut map) = IMAGE_PATHS.lock() {
+        map.retain(|(k, _)| *k != id);
+        map.push((id.clone(), path));
+    }
+    DispatchQueue::main().exec_async(move || {
+        STRIP.with(|cell| {
+            if let Some(strip) = cell.borrow().as_ref() {
+                strip.view.hide_label(&id);
+            }
+        });
+    });
+    true
 }
 
 /// Redraws one face shifted by `offset` points: the TS side runs the frames.

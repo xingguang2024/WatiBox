@@ -17,4 +17,8 @@ pub fn shake(_id: String, _offset: f64) -> bool {
     false
 }
 
+pub fn set_image(_id: String, _path: String) -> bool {
+    false
+}
+
 pub fn clear() {}
