@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { Tooltip } from "nsh/base";
 import { palette } from "../theme";
 import { MOTION } from "../motion";
@@ -13,6 +13,10 @@ export function ChannelRail(props: {
   onSelect: (id: string) => void;
 }) {
   const p = palette();
+  /** The hovered face draws above the one before it (which otherwise wins
+   * the left-to-right z-order). Lives in the body: set from mouse enter/leave
+   * and read in the JSX expression, so it re-renders on hover. */
+  const hovered = signal<string | null>(null);
 
   return (
     <View style={{ flexDirection: "row", alignItems: "center" }}>
@@ -34,9 +38,15 @@ export function ChannelRail(props: {
                 </Tooltip>
               }
               onPress={() => props.onSelect(c.id)}
+              onMouseEnter={() => hovered.set(c.id)}
+              onMouseLeave={() => {
+                if (hovered() === c.id) hovered.set(null);
+              }}
               style={{
                 marginLeft: index() === 0 ? 0 : -6,
-                zIndex: 20 - index(),
+                // Hovered face comes to the front; otherwise earlier faces
+                // stack over later ones.
+                zIndex: hovered() === c.id ? 100 : 20 - index(),
                 borderRadius: 999,
                 borderWidth: 2,
                 borderColor: p.surface,
