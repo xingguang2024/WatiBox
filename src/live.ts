@@ -28,7 +28,7 @@ import {
   setMessages,
   settle,
 } from "./state";
-import type { Session } from "./session";
+import { isRefreshDue, type Session } from "./session";
 import { demoTemplates, normalizeTemplate, type TemplateSummary } from "./templates";
 import { onSignalR, signalrConnected, startSignalR, stopSignalR } from "./signalr";
 import type { VoiceTake } from "./voice";
@@ -142,14 +142,15 @@ function toChannelType(row: api.ConversationRow): ChannelType {
 }
 
 /**
- * The contact's picture as a URL, when the row carries one. `avatar` is a
- * string on the wire: a URL (a WhatsApp profile picture) or, on some channels,
- * the server's name for the bytes. Only a URL can be shown without a download,
- * so a name is treated as no picture until the file endpoint is consulted.
+ * The contact's picture when the row carries one. `avatar` is a string on
+ * the wire: a URL (a WhatsApp profile picture) or a path on the file server
+ * (`data/images/….jpg`, seen live on this tenant) — the first shows as it
+ * is, the second downloads through the media cache like an attachment.
  */
-function avatarOf(row: api.ConversationRow): string | undefined {
+function avatarOf(row: api.ConversationRow): { avatarUrl?: string; avatarFile?: string } {
   const handle = mediaHandle(row.avatar) ?? mediaHandle(row.avatarUrl);
-  return handle?.uri;
+  if (!handle) return {};
+  return handle.uri ? { avatarUrl: handle.uri } : { avatarFile: handle.name };
 }
 
 export function toChannel(row: api.ConversationRow): Channel {
@@ -171,7 +172,7 @@ export function toChannel(row: api.ConversationRow): Channel {
     id,
     name,
     handle: row.whatsappId ?? row.displayId ?? "",
-    avatarUrl: avatarOf(row),
+    ...avatarOf(row),
     hue: hueOf(name),
     type: toChannelType(row),
     status: toStatus(row.ticket?.status),
@@ -679,12 +680,15 @@ async function withAuth<T>(fn: () => Promise<T>): Promise<T> {
   if (!(first instanceof UnauthorizedError)) throw first;
 
   // One refresh for every request that got the same 401 (api single-flights it).
-  const token = await api.refreshToken();
-  if (!token) {
-    // The session is over: the panel goes back to demo data and says why.
+  const outcome = await api.refreshSession();
+  if (outcome === "rejected") {
+    // The refresh token itself is dead: the panel goes back to demo data and
+    // says why. A transient failure (offline, 5xx) is not that: the retry of
+    // `fn` below will say so in its own error, and the session stays.
     api.sessionLost.set(t("err.expired"));
     throw new Error(t("err.expired"));
   }
+  if (outcome !== "ok") throw first;
   try {
     return await fn();
   } catch (error) {
@@ -746,16 +750,34 @@ function markDirty(args: unknown[]): void {
 
 /** The hub refused the token: refresh and reconnect, or end the session. */
 async function onAuthLost(): Promise<void> {
-  const token = await api.refreshToken();
+  const outcome = await api.refreshSession();
   const session = api.currentSession();
-  if (token && session) {
-    startSignalR({ host: session.host, tenantId: session.tenantId, token }, onAuthLost);
-  } else {
-    // No way back: the same path a REST 401 takes, so the panel does not sit
-    // on a dead hub pretending to be connected.
-    stopSignalR();
-    api.sessionLost.set(t("err.expired"));
+  if (outcome === "ok" && session) {
+    startSignalR({ host: session.host, tenantId: session.tenantId, token: session.token }, onAuthLost);
+    return;
   }
+  if (outcome === "transient") {
+    // The IdP did not answer: the session is not over, the hub comes back
+    // with the next reconnect attempt (which refreshes again first).
+    stopSignalR();
+    return;
+  }
+  // No way back: the same path a REST 401 takes, so the panel does not sit
+  // on a dead hub pretending to be connected.
+  stopSignalR();
+  api.sessionLost.set(t("err.expired"));
+}
+
+/**
+ * Renews the access token ahead of its expiry, when one is due. Called on a
+ * minute tick by the panel (the web app's `useBackgroundTokenRefresh`):
+ * waiting for a 401 is too late — by then requests have already failed, and
+ * a refresh token rotated by another surface is gone for good.
+ */
+export async function renewIfDue(): Promise<void> {
+  const session = api.currentSession();
+  if (!liveMode() || !session || !isRefreshDue(session)) return;
+  await onAuthLost();
 }
 
 function subscribe(): void {

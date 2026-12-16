@@ -1,5 +1,6 @@
-import { Image, Text, View } from "nsh";
+import { effect, Image, Text, View } from "nsh";
 import { avatarState, whenAvatar } from "../avatar";
+import { ensure, uriOf } from "../media";
 import { avatarColors, palette } from "../theme";
 import type { ChannelType } from "../types";
 import { ChannelBadge } from "./ChannelBadge";
@@ -14,6 +15,8 @@ export function Avatar(props: {
   hue: number;
   /** The contact's picture URL. */
   uri?: string;
+  /** The picture as a server file name, downloaded through the media cache. */
+  file?: string;
   size?: number;
   /** A dot for unread messages. */
   dot?: boolean;
@@ -33,6 +36,23 @@ export function Avatar(props: {
     .join("")
     .toUpperCase();
 
+  // A file name becomes a `file:` URI once its bytes are cached; asking for
+  // them here (once, gated by the media cache) is what puts the picture up.
+  // `uriOf` reads a signal, so the row re-renders when the bytes land.
+  const src = props.uri ?? uriOf(props.file);
+  effect(() => {
+    const file = props.file;
+    if (!file || props.uri) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void ensure(file, undefined, { signal: controller.signal }).catch(() => {});
+    }, 150);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  });
+
   return (
     <View style={{ width: size, height: size }}>
       <View
@@ -49,9 +69,9 @@ export function Avatar(props: {
         <Text style={{ fontSize: Math.round(size * 0.35), fontWeight: "500", color: ink.fg, letterSpacing: 0.2 }}>
           {initials}
         </Text>
-        {props.uri && avatarState(props.uri) === "loaded" ? (
+        {src && avatarState(src) === "loaded" ? (
           <Image
-            src={props.uri}
+            src={src}
             style={{
               position: "absolute",
               width: size,
@@ -59,16 +79,16 @@ export function Avatar(props: {
               objectFit: "cover",
             }}
           />
-        ) : props.uri && avatarState(props.uri) !== "failed" ? (
+        ) : src && avatarState(src) !== "failed" ? (
           // Loaded in the background, over the initials: a failure leaves the
           // tint standing, which is the fallback everywhere else too. Zero-size
           // until it is up, so a slow picture never shows half a face. The state
           // is module scope (`../avatar`): this body re-runs on every render.
           <Image
-            src={props.uri}
+            src={src}
             style={{ width: 0, height: 0 }}
-            onLoad={() => whenAvatar(props.uri!, true)}
-            onError={() => whenAvatar(props.uri!, false)}
+            onLoad={() => whenAvatar(src, true)}
+            onError={() => whenAvatar(src, false)}
           />
         ) : null}
       </View>

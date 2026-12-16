@@ -68,7 +68,7 @@ src/
   api.ts                the REST transport (paths, auth, errors, the token refresh)
   live.ts               REST payloads ⇄ the panel's model, and every write
   state.ts              signals: channels, selection, filters, draft
-  session.ts            paste-a-profile login, stored per user
+  session.ts            paste-a-profile login, stored per user (with the token's lifetime)
   signalr.ts            hub client: handshake, 0x1E framing, ping, backoff
   log.ts                the app's log: a ring buffer and the console mirror
   files.ts, voice.ts    nshm wrappers (dropped files, recording)
@@ -89,8 +89,15 @@ tools/                  screenshot and drop-a-file tests
 - **A list-shaped request takes a number** (`listSeq` in `live.ts`): a stale answer is dropped, not shown.
   The same goes for the search, which is debounced 200 ms and aborted when the query changes.
 - **The token refresh is single-flight** (`api.refreshToken`). A 401 on six parallel count requests is one
-  refresh; when it fails, `api.sessionLost` fires and the panel goes back to demo data with the connect
-  sheet open and the reason on it.
+  refresh; when the refresh token itself is dead, `api.sessionLost` fires and the panel goes back to demo
+  data with the connect sheet open and the reason on it. Renewal follows the web app (`doTokenRefresh` in
+  wati-frontend-app): the OAuth `refresh_token` grant against the identity provider, which rotates both
+  tokens. A pasted profile with no refresh token renews through the tenant endpoint instead — but only
+  while the access token is still alive, which is why the panel renews ahead of expiry (`renewIfDue`, a
+  minute tick; due at half the lifetime or five minutes out) rather than waiting for a 401.
+- **A contact picture is a URL or a file name** (`avatarOf` in `live.ts`): real tenants send both
+  (`https://…` and `data/images/….jpg`). The file form downloads through the media cache like an
+  attachment; the URL form loads in the background over the tint. The menu-bar faces still draw initials.
 - **Media downloads are gated** (`media.ts`: 4 at a time, cancelled when the bubble scrolls away) and the
   cache is trimmed to 500 MB by the nshm. A dropped file over 64 MB is refused before it is read.
 - **The thread is an inverted `List`** (`src/ui/Chat.tsx`): newest at index 0, which the list puts at the bottom and

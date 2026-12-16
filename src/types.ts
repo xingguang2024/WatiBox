@@ -197,9 +197,12 @@ export interface Channel {
   name: string;
   /** The phone number or handle under the name. */
   handle: string;
-  /** The contact's picture, when the server sends one (`avatar`); otherwise
-   * the panel falls back to the initialled tint. */
+  /** The contact's picture, when the server sends one (`avatar`). A URL
+   * shows as it is; a server file name (`data/images/….jpg`) downloads
+   * through the media cache like any other attachment. Otherwise the
+   * panel falls back to the initialled tint. */
   avatarUrl?: string;
+  avatarFile?: string;
   /** Hue (0-360) for the avatar and the face colour. */
   hue: number;
   type: ChannelType;

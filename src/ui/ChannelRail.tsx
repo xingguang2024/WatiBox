@@ -56,6 +56,7 @@ export function ChannelRail(props: {
                 size={28}
                 channel={c.type}
                 uri={c.avatarUrl}
+                file={c.avatarFile}
                 selected={props.selectedId === c.id}
               />
             </View>

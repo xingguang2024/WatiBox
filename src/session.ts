@@ -15,9 +15,14 @@ export interface Session {
   host: string;
   tenantId: string;
   token: string;
+  /** The OIDC refresh token from the login that issued `token`. Rotated on
+   * every refresh; without it a dead access token cannot be revived. */
   refreshToken?: string;
   email?: string;
-  /** Epoch ms; the dev tokens carry a 30-minute `exp`. */
+  /** When `token` was issued (epoch seconds), as the web app records it, so
+   * the refresh lead can be half the lifetime rather than a fixed guess. */
+  tokenIssuedAt?: number;
+  /** When `token` expires (epoch seconds). */
   expiresAt?: number;
   savedAt: number;
 }
@@ -28,8 +33,9 @@ interface ProfileLike {
   token?: string;
   refreshToken?: string;
   tokenExpiresAt?: number;
+  tokenIssuedAt?: number;
   frontEndUrl?: string;
-  idTokenClaims?: { exp?: number; tenant_id?: string; email?: string };
+  idTokenClaims?: { exp?: number; iat?: number; tenant_id?: string; email?: string };
 }
 
 /** Keeps only the origin: people paste `…/100110` (or the whole API URL) and
@@ -86,6 +92,9 @@ export function parseProfile(text: string, hostOverride?: string): Session {
     : data.idTokenClaims?.exp
       ? data.idTokenClaims.exp * 1000
       : undefined;
+  // The web app stamps the issue time next to the expiry (`getTokenLifetime`),
+  // which is what `isTokenRefreshDue` measures the half-life from.
+  const tokenIssuedAt = data.tokenIssuedAt ?? (data.idTokenClaims?.iat ? data.idTokenClaims.iat : undefined);
 
   return {
     host: host.replace(/\/+$/, ""),
@@ -93,6 +102,7 @@ export function parseProfile(text: string, hostOverride?: string): Session {
     token,
     refreshToken: data.refreshToken,
     email: data.email ?? data.idTokenClaims?.email,
+    tokenIssuedAt,
     expiresAt,
     savedAt: Date.now(),
   };
@@ -122,4 +132,26 @@ export async function saveSession(session: Session | null): Promise<void> {
 
 export function isExpired(session: Session, skewMs = 60_000): boolean {
   return session.expiresAt !== undefined && Date.now() > session.expiresAt - skewMs;
+}
+
+/**
+ * Whether the token should be refreshed now, the way the web app's
+ * `isTokenRefreshDue` decides: renenew when half the lifetime has passed or
+ * five minutes remain, whichever comes first. `tokenIssuedAt` is in seconds
+ * (as the web app stamps it), `expiresAt` here is in milliseconds.
+ */
+export function isRefreshDue(session: Session | null): boolean {
+  if (!session) return false;
+  const expiresAt = session.expiresAt;
+  if (expiresAt === undefined) return false;
+  const issuedAt = session.tokenIssuedAt;
+  if (issuedAt === undefined) {
+    // No issue stamp (a pasted profile without one): fall back to the fixed
+    // five-minute lead instead of guessing a lifetime.
+    return Date.now() >= expiresAt - 5 * 60_000;
+  }
+  const lifetimeMs = expiresAt - issuedAt * 1000;
+  if (lifetimeMs <= 0) return Date.now() >= expiresAt;
+  const leadMs = Math.min(lifetimeMs / 2, 5 * 60_000);
+  return Date.now() >= expiresAt - leadMs;
 }

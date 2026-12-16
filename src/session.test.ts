@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { deriveApiHost, normalizeHost, parseProfile } from "./session";
+import { deriveApiHost, isRefreshDue, normalizeHost, parseProfile } from "./session";
 
 test("the API host is the web host one -server away", () => {
   expect(deriveApiHost("https://live-mt.wati.io/308155")).toBe("https://live-mt-server.wati.io");
@@ -21,4 +21,42 @@ test("a profile with only a token and a tenant parses", () => {
   );
   expect(session.host).toBe("https://live-mt-server.wati.io");
   expect(session.tenantId).toBe("308155");
+});
+
+test("the pasted profile's lifetime is kept for the renewal lead", () => {
+  const session = parseProfile(
+    JSON.stringify({
+      tenantId: "100374",
+      token: "abc",
+      refreshToken: "rt",
+      tokenIssuedAt: 1000,
+      tokenExpiresAt: 4600,
+      frontEndUrl: "https://mt-dev-analytics.watiapp.io/100374",
+    }),
+  );
+  expect(session.refreshToken).toBe("rt");
+  expect(session.tokenIssuedAt).toBe(1000);
+  expect(session.expiresAt).toBe(4600000);
+});
+
+test("a refresh is due at half the lifetime, or five minutes out", () => {
+  const hour = { token: "t", tokenIssuedAt: 0, expiresAt: 3_600_000, savedAt: 0, host: "https://x", tenantId: "1" };
+  // 30 minutes in: not yet. 55 minutes in (5 min left): due.
+  const now = Date.now;
+  try {
+    let t = 30 * 60_000;
+    Date.now = () => t;
+    expect(isRefreshDue(hour)).toBe(false);
+    t = 55 * 60_000;
+    expect(isRefreshDue(hour)).toBe(true);
+    // No issue stamp: the five-minute lead alone decides.
+    t = 3_600_000 - 4 * 60_000;
+    expect(isRefreshDue({ ...hour, tokenIssuedAt: undefined })).toBe(true);
+    t = 3_600_000 - 6 * 60_000;
+    expect(isRefreshDue({ ...hour, tokenIssuedAt: undefined })).toBe(false);
+    // No expiry at all: never due.
+    expect(isRefreshDue({ ...hour, expiresAt: undefined })).toBe(false);
+  } finally {
+    Date.now = now;
+  }
 });

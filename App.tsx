@@ -6,7 +6,7 @@ import { clearFaces, pollFaceClick, refreshFaceCount, shakeFace, syncFaces } fro
 import { FILTERS } from "./src/filters";
 import { isRtl, tf, t } from "./src/i18n";
 import { loadSettings } from "./src/settings";
-import { cancelList, clearSearch, disconnect, hasOlder, listToken, loadCounts, loadMoreList, runSearch, searchHits } from "./src/live";
+import { cancelList, clearSearch, disconnect, hasOlder, listToken, loadCounts, loadMoreList, renewIfDue, runSearch, searchHits } from "./src/live";
 import { Input, Tooltip } from "nsh/base";
 import { log, messageOf } from "./src/log";
 import { MOTION, MOTION as M } from "./src/motion";
@@ -508,6 +508,27 @@ function App() {
       refreshList().catch(() => {});
     }, period);
     return () => clearInterval(id);
+  });
+
+  // Renew the access token before it dies, the way the web app does
+  // (`useBackgroundTokenRefresh`): a check a minute, and a refresh once half
+  // the lifetime has passed or five minutes remain. Waiting for a 401 is too
+  // late — by then the panel has already failed requests, and a refresh
+  // token rotated by another surface is gone.
+  effect(() => {
+    if (!live()) return;
+    const check = () => {
+      void renewIfDue().catch((error) => log.debug("session", "background renew failed", error));
+    };
+    // A random first offset, so panels sharing an expiry do not renew on the
+    // same tick (the web app does the same across tabs).
+    const offset = Math.floor(Math.random() * 60_000);
+    const first = setTimeout(check, offset);
+    const id = setInterval(check, 60_000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+    };
   });
   // The status item lives outside the window's content, so it stays while the
   // panel hides: glyph, faces and the unread count are one item, drawn by the nshm.

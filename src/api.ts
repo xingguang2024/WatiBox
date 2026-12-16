@@ -6,7 +6,7 @@
 import { t } from "./i18n";
 import { signal } from "nsh";
 import { log, messageOf } from "./log";
-import { saveSession, type Session } from "./session";
+import { isRefreshDue, saveSession, type Session } from "./session";
 
 export class UnauthorizedError extends Error {}
 
@@ -202,75 +202,193 @@ async function request<T>(
   }
 }
 
-/** POST /api/v1/accounts/refreshToken — keeps the same token until it expires.
+/**
+ * The OIDC authority for this session's environment. The web app gets it
+ * injected per deployment; a WatiBox session only knows its API host, and
+ * the two come in pairs (dev auth with the dev API, prod with prod).
+ */
+function authorityOf(host: string): string {
+  return /mt-dev|dev-/.test(host) ? "https://mt-dev-auth.watiapp.io" : "https://auth.wati.io";
+}
+
+/** How a refresh attempt ended: the session is over, or it may come back. */
+export type RefreshOutcome = "ok" | "rejected" | "transient";
+
+/**
+ * POST {authority}/api/oauth/token — the OAuth refresh_token grant.
  *
- * One refresh at a time: `loadCounts` alone sends six requests, and six 401s
- * used to mean six refreshes, each rewriting the stored session. */
-let refreshing: Promise<string | null> | null = null;
+ * This is how the web app renews (`doTokenRefresh` in wati-frontend-app):
+ * the identity provider answers with a new access token *and* a rotated
+ * refresh token, both written back. The tenant API's own `/refreshToken`
+ * cannot revive a dead access token — it needs a live one — which is why
+ * renewing from here failed exactly when it was needed.
+ *
+ * One refresh at a time: six parallel 401s must not become six rotations of
+ * one refresh token (a rotated token used twice reads as theft to the IdP).
+ */
+let refreshing: Promise<RefreshOutcome> | null = null;
 
 export async function refreshToken(): Promise<string | null> {
-  if (!session) return null;
+  const outcome = await refreshSession();
+  return outcome === "ok" ? (session?.token ?? null) : null;
+}
+
+/** Renews the session, or says why not. `rejected` ends it; `transient` retries later. */
+export async function refreshSession(): Promise<RefreshOutcome> {
+  if (!session) return "rejected";
   if (refreshing) return refreshing;
 
   const owner = session;
-  refreshing = (async () => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT);
-    try {
-      const res = await fetch(endpoint("/api/v1/accounts/refreshToken"), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${owner.token}`,
-        },
-        body: "{}",
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        log.warn("session", "refresh refused", res.status);
-        return null;
-      }
-
-      const data = (await res.json()) as {
-        profile?: { token?: string };
-        token?: string;
-        result?: { token?: string };
-      };
-      const next = data.profile?.token ?? data.token ?? data.result?.token ?? null;
-      if (!next) {
-        log.warn("session", "refresh answered without a token");
-        return null;
-      }
-
-      // A disconnect or reconnect while the refresh was out: the token is for
-      // a session nobody is using.
-      if (currentSession() !== owner) return next;
-
-      owner.token = next;
-      owner.expiresAt = Date.now() + 30 * 60_000;
-      await saveSession(owner);
-      log.info("session", "token refreshed");
-      return next;
-    } catch (error) {
-      log.error("session", "refresh failed", error);
-      return null;
-    } finally {
-      clearTimeout(timer);
-      refreshing = null;
+  refreshing = (async (): Promise<RefreshOutcome> => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const outcome = await tryRefresh(owner);
+      if (outcome !== "transient") return outcome;
+      if (attempt < 2) await sleep(TRANSIENT_RETRY_MS[attempt] ?? 1000);
     }
-  })();
-
+    return "transient";
+  })().finally(() => {
+    refreshing = null;
+  });
   return refreshing;
 }
 
-/** Refreshes when the token is within 5 minutes of expiry (dev tokens live 30). */
-export async function ensureFresh(): Promise<void> {
-  if (!session?.expiresAt) return;
-  if (Date.now() < session.expiresAt - 5 * 60_000) return;
+const TRANSIENT_RETRY_MS = [1000, 3000];
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function tryRefresh(owner: Session): Promise<RefreshOutcome> {
+  // With refresh material, the OIDC grant is the one that still works after
+  // the access token has died. Without it (a pasted access token alone), the
+  // tenant endpoint below can still renew while the token is alive — which
+  // is why the panel renews ahead of expiry instead of waiting for a 401.
+  if (owner.refreshToken) {
+    const outcome = await oidcRefresh(owner);
+    if (outcome !== "transient") return outcome;
+  }
+  return tenantRefresh(owner);
+}
+
+/** The tenant endpoint: a live access token exchanged for a new one. */
+async function tenantRefresh(owner: Session): Promise<RefreshOutcome> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT);
   try {
-    await refreshToken();
+    const res = await fetch(endpoint("/api/v1/accounts/refreshToken"), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${owner.token}`,
+      },
+      body: "{}",
+      signal: controller.signal,
+    });
+    const data = (await res.json().catch(() => null)) as {
+      profile?: { token?: string };
+      token?: string;
+      result?: { token?: string };
+    } | null;
+    const next = data?.profile?.token ?? data?.token ?? data?.result?.token ?? null;
+    if (!res.ok || !next) {
+      log.warn("session", "tenant refresh refused", res.status);
+      return res.status === 401 ? "rejected" : "transient";
+    }
+    if (currentSession() !== owner) return "ok";
+    owner.token = next;
+    const issuedAt = Math.floor(Date.now() / 1000);
+    owner.tokenIssuedAt = issuedAt;
+    owner.expiresAt = jwtExpiryMs(next) ?? (issuedAt + 1800) * 1000;
+    await saveSession(owner);
+    log.info("session", "token refreshed (tenant)", owner.expiresAt ? new Date(owner.expiresAt).toISOString() : "");
+    return "ok";
+  } catch (error) {
+    log.debug("session", "tenant refresh failed", error);
+    return "transient";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function oidcRefresh(owner: Session): Promise<RefreshOutcome> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT);
+  try {
+    const body = new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: owner.refreshToken ?? "",
+      client_id: "web_client",
+      scope: "openid api roles profile offline_access",
+    });
+    const res = await fetch(`${authorityOf(owner.host)}/api/oauth/token`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "application/json",
+      },
+      body: body.toString(),
+      signal: controller.signal,
+    });
+
+    const data = (await res.json().catch(() => null)) as {
+      access_token?: string;
+      refresh_token?: string;
+      expires_in?: number;
+      error?: string;
+    } | null;
+
+    if (!res.ok || !data?.access_token) {
+      // An OAuth error body (invalid_grant, ...) means the refresh token itself
+      // is dead: the session is over. Anything else is the network talking.
+      if (data?.error) {
+        log.warn("session", "refresh rejected", `${data.error} (${res.status})`);
+        return "rejected";
+      }
+      log.warn("session", "refresh unavailable", res.status);
+      return "transient";
+    }
+
+    // A disconnect or reconnect while the refresh was out: the tokens are for
+    // a session nobody is using.
+    if (currentSession() !== owner) return "ok";
+
+    owner.token = data.access_token;
+    if (data.refresh_token) owner.refreshToken = data.refresh_token;
+    const issuedAt = Math.floor(Date.now() / 1000);
+    owner.tokenIssuedAt = issuedAt;
+    owner.expiresAt = data.expires_in ? (issuedAt + data.expires_in) * 1000 : jwtExpiryMs(data.access_token);
+    await saveSession(owner);
+    log.info("session", "token refreshed", owner.expiresAt ? new Date(owner.expiresAt).toISOString() : "");
+    return "ok";
+  } catch (error) {
+    log.debug("session", "refresh attempt failed", error);
+    return "transient";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The `exp` claim of a JWT in milliseconds, or undefined when it is not one. */
+function jwtExpiryMs(token: string): number | undefined {
+  const parts = token.split(".");
+  if (parts.length !== 3) return undefined;
+  try {
+    const payload = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = payload + "=".repeat((4 - (payload.length % 4)) % 4);
+    const claims = JSON.parse(atob(padded)) as { exp?: number };
+    return typeof claims.exp === "number" ? claims.exp * 1000 : undefined;
   } catch {
-    // a failed refresh is not fatal: the next call's 401 retries once
+    return undefined;
+  }
+}
+
+/** Refreshes when the token is due (see `isRefreshDue` in session.ts). */
+export async function ensureFresh(): Promise<void> {
+  if (!session || !isRefreshDue(session)) return;
+  try {
+    await refreshSession();
+  } catch {
+    // a failed refresh is not fatal here: the next call's 401 retries once
   }
 }
 

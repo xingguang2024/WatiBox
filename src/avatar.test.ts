@@ -23,8 +23,10 @@ test("the row's avatar becomes the channel's picture URL", () => {
   expect(
     toChannel({ id: "c1", name: "Ana", avatar: "https://cdn/p.png" }).avatarUrl,
   ).toBe("https://cdn/p.png");
-  // A server name is not a URL: no download is asked for, the tint stands.
-  expect(toChannel({ id: "c1", name: "Ana", avatar: "/media/p.png" }).avatarUrl).toBeUndefined();
+  // A server path is a file name: it downloads through the media cache.
+  const file = toChannel({ id: "c1", name: "Ana", avatar: "data/images/abc_123.jpg" });
+  expect(file.avatarUrl).toBeUndefined();
+  expect(file.avatarFile).toBe("data/images/abc_123.jpg");
   expect(toChannel({ id: "c1", name: "Ana" }).avatarUrl).toBeUndefined();
   // Some payloads carry it as avatarUrl (Message.avatarUrl).
   expect(
