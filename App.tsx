@@ -582,18 +582,16 @@ function App() {
     return () => cancelList();
   });
 
-  // Menu-bar clicks arrive through the nshm's queue. The panel hidden, the
-  // user is not looking at it: a slower poll is still under a third of a
-  // second, and halves the FFI traffic a hidden tray makes all day.
+  // Menu-bar clicks arrive through the nshm's queue. An empty poll is one
+  // FFI call, so the cadence can stay tight at all times: a click lands in
+  // the panel within a frame or two instead of up to a third of a second.
   effect(() => {
     if (!isAvailable) return;
     let timer: number | undefined;
     const tick = () => {
       refreshFaceCount();
       const click = pollFaceClick();
-      // The next one sooner while the panel is up (a second click on the same
-      // face closes it), later while it is down.
-      schedule(panelOpen ? 100 : 350);
+      schedule(50);
       if (!click) return;
       const anchor = { origin: { x: click.x, y: click.y }, size: { width: click.w, height: click.h } };
 

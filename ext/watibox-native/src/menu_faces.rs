@@ -20,8 +20,9 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{define_class, msg_send, AllocAnyThread, DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
-    NSBezierPath, NSColor, NSEvent, NSEventType, NSFont, NSImage, NSScreen, NSStatusBar, NSStatusItem,
-    NSTextAlignment, NSTextField, NSToolTipTag, NSTrackingArea, NSTrackingAreaOptions, NSView,
+    NSBackingStoreType, NSBezierPath, NSColor, NSEvent, NSEventType, NSFont, NSImage, NSPanel, NSScreen,
+    NSStatusBar, NSStatusItem, NSTextAlignment, NSTextField, NSToolTipTag, NSTrackingArea,
+    NSTrackingAreaOptions, NSView, NSWindowStyleMask,
 };
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
 
@@ -174,6 +175,107 @@ fn draw_icon() {
     }
 }
 
+// --- the hover name ------------------------------------------------------
+//
+// A face's name, shown at once on hover. AppKit's own tooltip waits the
+// system delay (~1.5s) and only re-asks when a rect re-enters, which reads as
+// "hover does nothing" across a strip of 20pt faces. This draws its own
+// borderless panel under the face instead: `mouseMoved` retargets it in the
+// same event, so sweeping across faces shows each name immediately, and
+// leaving (or pressing) hides it in the same beat.
+//
+// One panel, reused; text measured per show because names vary in length.
+
+struct Tooltip {
+    panel: Retained<NSPanel>,
+    label: Retained<NSTextField>,
+    /** What it currently says; re-showing the same name is a no-op. */
+    text: String,
+}
+
+thread_local! {
+    static TOOLTIP: RefCell<Option<Tooltip>> = const { RefCell::new(None) };
+}
+
+const TOOLTIP_PAD_X: f64 = 8.0;
+const TOOLTIP_PAD_Y: f64 = 3.0;
+const TOOLTIP_GAP: f64 = 4.0;
+
+/// Shows `text` centred under `screen_x` (the face's centre), just below the
+/// menu bar. No-op when it already says that, so a `mouseMoved` sweep only
+/// repositions on a face change.
+fn show_tooltip(mtm: MainThreadMarker, text: &str, screen_x: f64, top_y: f64) {
+    TOOLTIP.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.as_ref().is_some_and(|tip| tip.text == text) && slot.as_ref().is_some_and(|tip| tip.panel.isVisible()) {
+            return;
+        }
+        let tip = match slot.as_mut() {
+            Some(tip) => tip,
+            None => {
+                let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
+                    NSPanel::alloc(mtm),
+                    NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(10.0, 10.0)),
+                    NSWindowStyleMask::Borderless,
+                    NSBackingStoreType::Buffered,
+                    false,
+                );
+                panel.setOpaque(false);
+                panel.setBackgroundColor(None);
+                panel.setHasShadow(true);
+                panel.setIgnoresMouseEvents(true);
+                panel.setLevel(101);
+                unsafe { panel.setReleasedWhenClosed(false) };
+
+                // The system tooltip's look: a dark bubble, light text, both
+                // following the appearance through the dynamic colours.
+                panel.setBackgroundColor(Some(&NSColor::labelColor()));
+                panel.setOpaque(true);
+
+                let label = NSTextField::labelWithString(&NSString::from_str(""), mtm);
+                label.setFont(Some(&NSFont::systemFontOfSize(12.0)));
+                label.setTextColor(Some(&NSColor::windowBackgroundColor()));
+                label.setDrawsBackground(false);
+                label.setBezeled(false);
+                label.setBordered(false);
+                if let Some(view) = panel.contentView() {
+                    view.addSubview(&label);
+                }
+
+                *slot = Some(Tooltip { panel, label, text: String::new() });
+                slot.as_mut().unwrap()
+            }
+        };
+
+        tip.text.clone_from(&text.to_owned());
+        tip.label.setStringValue(&NSString::from_str(text));
+        tip.label.sizeToFit();
+        let text_size = tip.label.frame().size;
+        let width = text_size.width + TOOLTIP_PAD_X * 2.0;
+        let height = text_size.height + TOOLTIP_PAD_Y * 2.0;
+        tip.label.setFrame(NSRect::new(
+            NSPoint::new(TOOLTIP_PAD_X, TOOLTIP_PAD_Y),
+            text_size,
+        ));
+        tip.panel.setFrame_display(
+            NSRect::new(
+                NSPoint::new(screen_x - width / 2.0, top_y - TOOLTIP_GAP - height),
+                NSSize::new(width, height),
+            ),
+            true,
+        );
+        tip.panel.orderFrontRegardless();
+    });
+}
+
+fn hide_tooltip() {
+    TOOLTIP.with(|cell| {
+        if let Some(tip) = cell.borrow_mut().as_mut() {
+            tip.panel.orderOut(None::<&AnyObject>);
+        }
+    });
+}
+
 // --- the strip view ----------------------------------------------------------
 
 struct StripIvars {
@@ -262,41 +364,39 @@ define_class!(
             }
         }
 
+        #[unsafe(method(mouseEntered:))]
+        fn mouse_entered(&self, event: &NSEvent) {
+            self.hover(event);
+        }
+
+        #[unsafe(method(mouseMoved:))]
+        fn mouse_moved(&self, event: &NSEvent) {
+            self.hover(event);
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, _event: &NSEvent) {
+            hide_tooltip();
+        }
+
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             let point = self.convertPoint_fromView(event.locationInWindow(), None);
-            let count = self.ivars().faces.borrow().len();
-            let (base_x, base_y, h) = self.origin();
+            self.handle_click(point, event.r#type() == NSEventType::RightMouseDown);
+        }
 
-            let push = |id: &str, x: f64, w: f64| {
-                if let Ok(mut queue) = CLICKS.lock() {
-                    queue.push(format!(
-                        r#"{{"id":{},"x":{x:.1},"y":{base_y:.1},"w":{w:.1},"h":{h:.1}}}"#,
-                        json_string(id)
-                    ));
-                }
-            };
-
-            // Secondary click: TS pops the app menu under the strip.
-            if event.r#type() == NSEventType::RightMouseDown {
-                push("menu", base_x, 0.0);
-                return;
-            }
-
-            // The glyph on the left opens the panel without picking a channel.
-            if point.x < faces_start() {
-                push("tray", base_x, faces_start());
-                return;
-            }
-
-            let Some(index) = index_at(point.x, count) else {
-                return;
-            };
-            let Some(id) = IDS.lock().ok().and_then(|ids| ids.get(index).cloned()) else {
-                return;
-            };
-
-            push(&id, base_x + face_x(index), DIAMETER);
+        /// The status button's action. A plain `NSStatusBarButton` consumes
+        /// presses itself, so this (not the subview's `mouseDown:`) is what
+        /// fires for the common case; it resolves the face from the current
+        /// mouse location.
+        #[unsafe(method(clicked:))]
+        fn clicked(&self, _sender: Option<&AnyObject>) {
+            // The button's action is a primary press; the secondary press
+            // still arrives through `mouseDown:` above.
+            let Some(window) = self.window() else { return };
+            let base = window.convertPointFromScreen(NSEvent::mouseLocation());
+            let point = self.convertPoint_fromView(base, None);
+            self.handle_click(point, false);
         }
 
         #[unsafe(method(view:stringForToolTip:point:userData:))]
@@ -323,6 +423,66 @@ define_class!(
 );
 
 impl StripView {
+    /// The name under the pointer, shown at once (see `show_tooltip`).
+    /// Outside the faces (over the glyph or the count) there is none.
+    fn hover(&self, event: &NSEvent) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let point = self.convertPoint_fromView(event.locationInWindow(), None);
+        let index = ((point.x - faces_start()) / PITCH).floor() as i64;
+        let faces = self.ivars().faces.borrow();
+        if index < 0 || index as usize >= faces.len() {
+            drop(faces);
+            hide_tooltip();
+            return;
+        }
+        let face = &faces[index as usize];
+        let (base_x, base_y, _h) = self.origin();
+        let center_x = base_x + face_x(index as usize) + DIAMETER / 2.0;
+        let name = face.name.clone();
+        show_tooltip(mtm, &name, center_x, base_y);
+    }
+
+    /// A press at `point` (view coordinates): the glyph toggles the panel,
+    /// a face opens its conversation, a secondary press pops the app menu.
+    /// Both `mouseDown:` and the button's `clicked:` land here.
+    fn handle_click(&self, point: NSPoint, right: bool) {
+        hide_tooltip();
+        let count = self.ivars().faces.borrow().len();
+        let (base_x, base_y, h) = self.origin();
+
+        let push = |id: &str, x: f64, w: f64| {
+            if let Ok(mut queue) = CLICKS.lock() {
+                queue.push(format!(
+                    r#"{{"id":{},"x":{x:.1},"y":{base_y:.1},"w":{w:.1},"h":{h:.1}}}"#,
+                    json_string(id)
+                ));
+            }
+        };
+
+        // Secondary press: TS pops the app menu under the strip.
+        if right {
+            push("menu", base_x, 0.0);
+            return;
+        }
+
+        // The glyph on the left opens the panel without picking a channel.
+        if point.x < faces_start() {
+            push("tray", base_x, faces_start());
+            return;
+        }
+
+        let Some(index) = index_at(point.x, count) else {
+            return;
+        };
+        let Some(id) = IDS.lock().ok().and_then(|ids| ids.get(index).cloned()) else {
+            return;
+        };
+
+        push(&id, base_x + face_x(index), DIAMETER);
+    }
+
     /// The strip in NSH's bounds: x of its left edge, y of its bottom, height.
     fn origin(&self) -> (f64, f64, f64) {
         let (Some(window), Some(mtm)) = (self.window(), MainThreadMarker::new()) else {
@@ -557,7 +717,8 @@ fn apply(mtm: MainThreadMarker, faces: Vec<Face>, unread: u32, signature: String
             NSTrackingArea::initWithRect_options_owner_userInfo(
                 NSTrackingArea::alloc(),
                 view.bounds(),
-                NSTrackingAreaOptions::MouseMoved
+                NSTrackingAreaOptions::MouseEnteredAndExited
+                    | NSTrackingAreaOptions::MouseMoved
                     | NSTrackingAreaOptions::ActiveAlways
                     | NSTrackingAreaOptions::InVisibleRect,
                 Some(&*view as &AnyObject),
@@ -568,6 +729,13 @@ fn apply(mtm: MainThreadMarker, faces: Vec<Face>, unread: u32, signature: String
 
         button.setImage(None);
         button.setTitle(&NSString::from_str(""));
+        // The button eats presses itself, so the strip's own `mouseDown:`
+        // rarely fires; route the button's action to the strip, which
+        // resolves the face under the cursor (see `clicked:`).
+        unsafe {
+            button.setTarget(Some(&*view as &AnyObject));
+            button.setAction(Some(objc2::sel!(clicked:)));
+        }
         button.addSubview(&view);
         view.render(mtm, faces.clone());
         view.set_count(mtm, unread);

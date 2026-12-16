@@ -20,5 +20,5 @@ objc2-foundation = { version = "0.3", features = ["NSString", "NSGeometry", "NSA
 objc2-app-kit = { version = "0.3", features = [
   "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSImage", "NSBezierPath",
   "NSColor", "NSWindow", "NSScreen", "NSControl", "NSButton", "NSView", "NSCell",
-  "NSResponder",
+  "NSResponder", "NSPanel", "NSGraphics",
 ] }
