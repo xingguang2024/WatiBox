@@ -23,19 +23,27 @@ export function SettingsSheet(props: { onClose: () => void; reason?: string }) {
         right: 0,
         bottom: 0,
         backgroundColor: p.surface,
-        padding: 12,
+        paddingBottom: 12,
         gap: 10,
         ...enter(shown(), 14),
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center" }}>
+      {/* Same drag handle as the list and chat headers (51pt, the list's
+          height): this sheet covers both of them, so without its own
+          `windowDrag` the panel cannot be moved while settings is open. The
+          whole band drags, the empty space above the title included. */}
+      <View
+        testID="settings-header"
+        desktop={{ windowDrag: true }}
+        style={{ flexDirection: "row", alignItems: "center", height: 51, paddingHorizontal: 12 }}
+      >
         <Text style={{ flex: 1, fontSize: 13, fontWeight: "600", color: p.text }}>{t("settings.title")}</Text>
         <View onPress={props.onClose} style={{ cursor: "pointer", padding: 4 }} hoverStyle={{ opacity: 0.6 }}>
           <Text style={{ fontSize: 12, color: p.faint }}>✕</Text>
         </View>
       </View>
 
-      <Scroll style={{ flex: 1 }} scrollbar={false} contentStyle={{ gap: 12, paddingBottom: 8 }}>
+      <Scroll style={{ flex: 1 }} scrollbar={false} contentStyle={{ gap: 12, paddingBottom: 8, paddingHorizontal: 12 }}>
         <View style={{ gap: 6 }}>
           <SectionLabel text={t("settings.language")} />
           <Select
