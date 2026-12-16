@@ -20,8 +20,8 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{define_class, msg_send, AllocAnyThread, DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
-    NSBackingStoreType, NSBezierPath, NSColor, NSEvent, NSEventType, NSFont, NSImage, NSPanel, NSScreen,
-    NSStatusBar, NSStatusItem, NSTextAlignment, NSTextField, NSToolTipTag, NSTrackingArea,
+    NSApplication, NSBackingStoreType, NSBezierPath, NSColor, NSEvent, NSEventType, NSFont, NSImage, NSPanel,
+    NSScreen, NSStatusBar, NSStatusItem, NSTextAlignment, NSTextField, NSToolTipTag, NSTrackingArea,
     NSTrackingAreaOptions, NSView, NSWindowStyleMask,
 };
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
@@ -381,21 +381,27 @@ define_class!(
 
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
+            // Primary presses are the button's to answer (`clicked:` below);
+            // handling them here as well queued a second, differently-resolved
+            // click per press. Only the secondary press comes through here.
+            if event.r#type() != NSEventType::RightMouseDown {
+                return;
+            }
             let point = self.convertPoint_fromView(event.locationInWindow(), None);
-            self.handle_click(point, event.r#type() == NSEventType::RightMouseDown);
+            self.handle_click(point, true);
         }
 
-        /// The status button's action. A plain `NSStatusBarButton` consumes
-        /// presses itself, so this (not the subview's `mouseDown:`) is what
-        /// fires for the common case; it resolves the face from the current
-        /// mouse location.
+        /// The status button's action — the primary press. Resolved from the
+        /// current event's own location (the same conversion `mouseDown:`
+        /// used), not the global mouse location, which landed a face late.
         #[unsafe(method(clicked:))]
         fn clicked(&self, _sender: Option<&AnyObject>) {
-            // The button's action is a primary press; the secondary press
-            // still arrives through `mouseDown:` above.
-            let Some(window) = self.window() else { return };
-            let base = window.convertPointFromScreen(NSEvent::mouseLocation());
-            let point = self.convertPoint_fromView(base, None);
+            let Some(mtm) = MainThreadMarker::new() else { return };
+            let Some(event) = NSApplication::sharedApplication(mtm).currentEvent() else { return };
+            if event.r#type() == NSEventType::RightMouseDown {
+                return;
+            }
+            let point = self.convertPoint_fromView(event.locationInWindow(), None);
             self.handle_click(point, false);
         }
 
