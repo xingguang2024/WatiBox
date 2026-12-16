@@ -609,8 +609,14 @@ function App() {
         return;
       }
       if (click.id === "tray") {
-        if (panelOpen) hidePanel();
-        else showPanel(anchor);
+        // The glyph is the inbox: it always comes back to the conversation
+        // list (a chat left open is not what "open the inbox" means).
+        if (panelOpen) {
+          hidePanel();
+        } else {
+          backToList();
+          showPanel(anchor);
+        }
         return;
       }
       // The click that dismissed the panel also arrives here; a second click on

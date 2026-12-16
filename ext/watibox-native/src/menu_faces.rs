@@ -20,7 +20,7 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{define_class, msg_send, AllocAnyThread, DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSBezierPath, NSColor, NSEvent, NSEventType, NSFont, NSImage, NSPanel,
+    NSBackingStoreType, NSBezierPath, NSColor, NSEvent, NSEventType, NSFont, NSImage, NSPanel,
     NSScreen, NSStatusBar, NSStatusItem, NSTextAlignment, NSTextField, NSToolTipTag, NSTrackingArea,
     NSTrackingAreaOptions, NSView, NSWindowStyleMask,
 };
@@ -379,30 +379,21 @@ define_class!(
             hide_tooltip();
         }
 
+        /// The one entry a press takes: the strip view is the button's whole
+        /// content, so AppKit delivers the click here (the button's own action
+        /// never fires under a subview). Primary and secondary both land in
+        /// `handle_click`, resolved from the event's own window location.
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
-            // Primary presses are the button's to answer (`clicked:` below);
-            // handling them here as well queued a second, differently-resolved
-            // click per press. Only the secondary press comes through here.
-            if event.r#type() != NSEventType::RightMouseDown {
-                return;
-            }
-            let point = self.convertPoint_fromView(event.locationInWindow(), None);
-            self.handle_click(point, true);
-        }
-
-        /// The status button's action — the primary press. Resolved from the
-        /// current event's own location (the same conversion `mouseDown:`
-        /// used), not the global mouse location, which landed a face late.
-        #[unsafe(method(clicked:))]
-        fn clicked(&self, _sender: Option<&AnyObject>) {
-            let Some(mtm) = MainThreadMarker::new() else { return };
-            let Some(event) = NSApplication::sharedApplication(mtm).currentEvent() else { return };
-            if event.r#type() == NSEventType::RightMouseDown {
-                return;
-            }
-            let point = self.convertPoint_fromView(event.locationInWindow(), None);
-            self.handle_click(point, false);
+            // `event.locationInWindow()` on a status-item press is the window's
+            // centre (157/2, 33/2), not where the click was: AppKit re-targets
+            // the press through the button. The pointer's own screen location
+            // is accurate, so resolve the face from there.
+            let Some(window) = self.window() else { return };
+            let on_screen = window.convertPointFromScreen(NSEvent::mouseLocation());
+            let point = self.convertPoint_fromView(on_screen, None);
+            let right = event.r#type() == NSEventType::RightMouseDown;
+            self.handle_click(point, right);
         }
 
         #[unsafe(method(view:stringForToolTip:point:userData:))]
@@ -452,7 +443,7 @@ impl StripView {
 
     /// A press at `point` (view coordinates): the glyph toggles the panel,
     /// a face opens its conversation, a secondary press pops the app menu.
-    /// Both `mouseDown:` and the button's `clicked:` land here.
+    /// The strip's `mouseDown:` lands here.
     fn handle_click(&self, point: NSPoint, right: bool) {
         hide_tooltip();
         let count = self.ivars().faces.borrow().len();
@@ -697,7 +688,6 @@ fn apply(mtm: MainThreadMarker, faces: Vec<Face>, unread: u32, signature: String
             COUNT.store(0, Ordering::Relaxed);
             return;
         }
-
         let width = width_for(faces.len());
         let item = NSStatusBar::systemStatusBar().statusItemWithLength(width);
         let Some(button) = item.button(mtm) else {
@@ -735,13 +725,6 @@ fn apply(mtm: MainThreadMarker, faces: Vec<Face>, unread: u32, signature: String
 
         button.setImage(None);
         button.setTitle(&NSString::from_str(""));
-        // The button eats presses itself, so the strip's own `mouseDown:`
-        // rarely fires; route the button's action to the strip, which
-        // resolves the face under the cursor (see `clicked:`).
-        unsafe {
-            button.setTarget(Some(&*view as &AnyObject));
-            button.setAction(Some(objc2::sel!(clicked:)));
-        }
         button.addSubview(&view);
         view.render(mtm, faces.clone());
         view.set_count(mtm, unread);
