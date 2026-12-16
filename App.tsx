@@ -421,9 +421,9 @@ function Panel() {
           transitionProperty: "opacity, transform",
           transitionDuration: M.fast,
           transitionTimingFunction: M.ease,
+          // No stroke: the window's own shadow is the edge (a 1pt rim reads
+          // as a black frame around the popover).
           borderRadius: 16,
-          borderWidth: 1,
-          borderColor: p.hair,
           overflow: "hidden",
         }}
       >
