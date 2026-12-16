@@ -23,7 +23,7 @@ import { ImageBubble } from "./ImageBubble";
 import { VoiceCard } from "./VoiceCard";
 import { InboxActions } from "./InboxActions";
 import { ContactSheet } from "./ContactSheet";
-import { micStatus, requestMic, startRecording, stopRecording } from "../voice";
+import { cancelRecording, micStatus, requestMic, startRecording, stopRecording } from "../voice";
 import { openAttachment, openExternal, revealAttachment } from "../media";
 import { playbackError } from "../playback";
 import { readDropped } from "../files";
@@ -154,15 +154,31 @@ export function Chat(props: { onBack: () => void }) {
 
   if (!channel()) return null;
 
+  function stopRecordingTimer(): void {
+    if (recordingTimer !== undefined) {
+      clearInterval(recordingTimer);
+      recordingTimer = undefined;
+    }
+  }
+
+  /** Drops the take in progress: nothing is sent. */
+  function cancelVoice(): void {
+    stopMicWatch();
+    stopRecordingTimer();
+    if (recording()) {
+      recording.set(false);
+      cancelRecording();
+    }
+    elapsed.set(0);
+    attachError.set("");
+  }
+
   function toggleVoice(): void {
     attachError.set("");
 
     if (recording()) {
       recording.set(false);
-      if (recordingTimer !== undefined) {
-        clearInterval(recordingTimer);
-        recordingTimer = undefined;
-      }
+      stopRecordingTimer();
       const take = stopRecording();
       if (!take) {
         attachError.set(t("chat.recordFailed"));
@@ -392,7 +408,10 @@ function openMenu(m: Message, at?: { x: number; y: number }): void {
         }}
       >
         <View
-          onPress={props.onBack}
+          onPress={() => {
+            cancelVoice();
+            props.onBack();
+          }}
           style={{
             width: 26,
             height: 26,
@@ -675,6 +694,7 @@ function openMenu(m: Message, at?: { x: number; y: number }): void {
         onTemplate={() => picker.set(true)}
         onAttach={() => attach()}
         onVoice={() => toggleVoice()}
+        onCancelVoice={() => cancelVoice()}
         recording={recording()}
         elapsed={elapsed()}
         error={attachError()}

@@ -42,7 +42,7 @@
 | 往上翻历史 | ⏳ | `lastId` = 当前最早一条 |
 | 发文本 | 🌐 | `sendMessage`，带 `localMessageId` 幂等键 |
 | 发文件 | ⏳ | base64 内联，8MB 上限；拖拽进对话区可用；自己发的文件点开即看 |
-| 发语音 | ⏳ | `AVAudioRecorder` nshm 已通；`NSMicrophoneUsageDescription` 写进 `nsh.json`，未询问时自动弹权限并接着录；**语音条可点击播放**（`AudioPlayer`，自己发的用缓存、收到的走 `/api/file/download`） |
+| 发语音 | ⏳ | `AVAudioRecorder` nshm 已通（JS 线程直接录，不要求主线程）；`NSMicrophoneUsageDescription` 写进 `nsh.json`，未询问时自动弹权限并接着录；录音中可「停止并发送」或「取消」（`Voice.cancel()`）；**语音条可点击播放**（`AudioPlayer`，自己发的用缓存、收到的走 `/api/file/download`） |
 | 发模板 | ⏳ | `createNewMessageByIdentifier`，header/body/footer/按钮/轮播都渲染 |
 | 模板交互 | ✅ | URL/CALL 用系统打开，COPY_CODE 写入剪贴板并回「已复制」，FLOW/结账提示在 WhatsApp 内完成；轮播卡片各自的按钮；正文/头尾/卡片里的链接、邮箱、电话可点（`tel:`/`mailto:`）；轮播左右箭头翻页 + 横向滚动 |
 | 目录 / 订单 | ✅ | `products` 列表（图/名/价/跳转，超 4 条在 280pt 内纵向滚动）、`order` 明细（行项/小计/运费/税/合计/状态）、限时优惠胶囊 |

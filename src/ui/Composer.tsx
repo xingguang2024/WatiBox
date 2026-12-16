@@ -11,6 +11,7 @@ export function Composer(props: {
   onReplies?: () => void;
   onAttach?: () => void;
   onVoice?: () => void;
+  onCancelVoice?: () => void;
   recording?: boolean;
   elapsed?: number;
   error?: string;
@@ -83,6 +84,13 @@ export function Composer(props: {
             </View>
             <View onPress={props.onVoice} style={{ cursor: "pointer", paddingVertical: 1, paddingRight: 8 }}>
               <Text style={{ fontSize: 9.5, color: p.danger }}>{t("composer.stopSend")}</Text>
+            </View>
+            <View
+              testID="voice-cancel"
+              onPress={props.onCancelVoice}
+              style={{ cursor: "pointer", paddingVertical: 1, paddingRight: 8 }}
+            >
+              <Text style={{ fontSize: 9.5, color: p.sub }}>{t("composer.cancel")}</Text>
             </View>
           </>
         ) : (

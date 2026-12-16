@@ -19,7 +19,7 @@ use std::sync::Once;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, ProtocolObject};
-use objc2::{msg_send, MainThreadMarker};
+use objc2::msg_send;
 use objc2_foundation::{NSMutableDictionary, NSNumber, NSString, NSURL, NSTemporaryDirectory};
 
 /// `AVMediaTypeAudio`.
@@ -140,9 +140,11 @@ const FORMAT_MPEG4_AAC: i32 = 1_633_772_320;
 pub fn start() -> bool {
     ensure_frameworks();
 
-    if MainThreadMarker::new().is_none() {
-        return false;
-    }
+    // The JS runs on nsh's own thread, not the main thread (the JS thread is
+    // where nshm methods are called from). AVAudioRecorder does not need the
+    // main thread; guarding on `MainThreadMarker` here only refused every
+    // recording from the panel.
+
     // Never hand TCC a request it can only refuse: `undetermined` needs
     // `request()` first, and `denied` needs System Settings.
     match status().as_str() {

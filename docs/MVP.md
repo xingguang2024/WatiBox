@@ -1436,3 +1436,13 @@ if (segments.every((segment) => !segment.url)) {
 | 段间空格 | 分段渲染后 `Text` 的尾部空格被平台裁掉（`Vejahttps://…`） | `trailingSpaces()` + 下一段 `marginLeft` 保留可见空格（普通气泡同步修） |
 
 测试：`src/live.test.ts` 钉住邮箱/电话/日期价格不误判、`whatsappLinks` 顺序；`tools/template-links.test.tsx` 用真实点击断言 `https://`、`mailto:`、`tel:`、CALL 按钮的跳转地址；`tools/messages.test.tsx` 断言 Josh 轮播箭头首尾显隐和来回翻页（106/106）。
+
+## 56. 录音失败：nsh 的 JS 线程不是主线程（2026-12-16）
+
+症状：点 Voice 显示 “Recording failed (needs microphone access)”，但权限状态是 `authorized`。
+
+原因：`ext/watibox-native/src/voice.rs` 的 `start()` 开头检查了 `MainThreadMarker::new()`；nsh 的 JS 跑在自己的线程上，nshm 方法也在那里调用，于是这个检查必然失败、`start()` 直接返回 false。`AVAudioRecorder` 并不要求主线程。
+
+修法：去掉主线程检查（`status()`/`request()` 本来就能从 JS 线程调用）。用探针 app 在 dev host 实测：`Voice.status()` = `authorized`，`Voice.start()` = `true`，`Voice.stop()` 返回约 90KB 的 m4a（base64）。权限为 `undetermined` 时仍先 `Voice.request()` 弹系统授权框，`watchMic` 轮询到 `authorized` 自动开始录音；拒绝或超时显示去系统设置的提示。
+
+另外：录音中原来只有 “Stop and send”，现在多了一个 “Cancel”（`composer.cancel`，7 种语言）：停止计时、`Voice.cancel()` 丢弃当前录音、不发送；返回上一页也会取消录音并停止权限轮询。

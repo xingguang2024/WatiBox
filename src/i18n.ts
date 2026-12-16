@@ -58,6 +58,7 @@ export const en = {
   "composer.voice": "Voice",
   "composer.recording": "Rec",
   "composer.stopSend": "Stop and send",
+  "composer.cancel": "Cancel",
 
   // chat
   "chat.drop": "Drop to send",
