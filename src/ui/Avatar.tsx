@@ -1,14 +1,19 @@
-import { Text, View } from "nsh";
+import { Image, Text, View } from "nsh";
+import { avatarState, whenAvatar } from "../avatar";
 import { avatarColors, palette } from "../theme";
 import type { ChannelType } from "../types";
 import { ChannelBadge } from "./ChannelBadge";
 
-/** Initials on a near-neutral tint. Hoy uses real portraits; until the API's
- * `avatar` is wired in, a hint of the channel's hue keeps faces scannable
- * without turning the panel into a colour chart. */
+/**
+ * The contact's picture when the server sends one, over the initialled tint
+ * that stands in until it loads (and stays when it cannot). The tint is what
+ * makes a face scannable when there is no picture at all.
+ */
 export function Avatar(props: {
   name: string;
   hue: number;
+  /** The contact's picture URL. */
+  uri?: string;
   size?: number;
   /** A dot for unread messages. */
   dot?: boolean;
@@ -38,11 +43,34 @@ export function Avatar(props: {
           backgroundColor: ink.bg,
           alignItems: "center",
           justifyContent: "center",
+          overflow: "hidden",
         }}
       >
         <Text style={{ fontSize: Math.round(size * 0.35), fontWeight: "500", color: ink.fg, letterSpacing: 0.2 }}>
           {initials}
         </Text>
+        {props.uri && avatarState(props.uri) === "loaded" ? (
+          <Image
+            src={props.uri}
+            style={{
+              position: "absolute",
+              width: size,
+              height: size,
+              objectFit: "cover",
+            }}
+          />
+        ) : props.uri && avatarState(props.uri) !== "failed" ? (
+          // Loaded in the background, over the initials: a failure leaves the
+          // tint standing, which is the fallback everywhere else too. Zero-size
+          // until it is up, so a slow picture never shows half a face. The state
+          // is module scope (`../avatar`): this body re-runs on every render.
+          <Image
+            src={props.uri}
+            style={{ width: 0, height: 0 }}
+            onLoad={() => whenAvatar(props.uri!, true)}
+            onError={() => whenAvatar(props.uri!, false)}
+          />
+        ) : null}
       </View>
 
       {props.selected ? (

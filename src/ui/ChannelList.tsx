@@ -43,7 +43,7 @@ export function ChannelList(props: { channels: Channel[]; onOpen: (id: string) =
                 }}
               >
                 <View style={{ opacity: dim }}>
-                  <Avatar name={c.name} hue={c.hue} size={34} channel={c.type} />
+                  <Avatar name={c.name} hue={c.hue} size={34} channel={c.type} uri={c.avatarUrl} />
                 </View>
 
                 <View style={{ flex: 1, minWidth: 0, opacity: dim }}>

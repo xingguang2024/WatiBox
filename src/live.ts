@@ -141,6 +141,17 @@ function toChannelType(row: api.ConversationRow): ChannelType {
   return "whatsapp";
 }
 
+/**
+ * The contact's picture as a URL, when the row carries one. `avatar` is a
+ * string on the wire: a URL (a WhatsApp profile picture) or, on some channels,
+ * the server's name for the bytes. Only a URL can be shown without a download,
+ * so a name is treated as no picture until the file endpoint is consulted.
+ */
+function avatarOf(row: api.ConversationRow): string | undefined {
+  const handle = mediaHandle(row.avatar) ?? mediaHandle(row.avatarUrl);
+  return handle?.uri;
+}
+
 export function toChannel(row: api.ConversationRow): Channel {
   const id = String(row.id ?? "");
   const name = row.name?.trim() || row.whatsappId || t("name.untitled");
@@ -160,6 +171,7 @@ export function toChannel(row: api.ConversationRow): Channel {
     id,
     name,
     handle: row.whatsappId ?? row.displayId ?? "",
+    avatarUrl: avatarOf(row),
     hue: hueOf(name),
     type: toChannelType(row),
     status: toStatus(row.ticket?.status),

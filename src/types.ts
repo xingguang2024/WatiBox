@@ -197,6 +197,9 @@ export interface Channel {
   name: string;
   /** The phone number or handle under the name. */
   handle: string;
+  /** The contact's picture, when the server sends one (`avatar`); otherwise
+   * the panel falls back to the initialled tint. */
+  avatarUrl?: string;
   /** Hue (0-360) for the avatar and the face colour. */
   hue: number;
   type: ChannelType;

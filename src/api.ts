@@ -58,6 +58,8 @@ export interface ConversationRow {
   replyDeadline?: number | string;
   unreadCount?: number;
   avatar?: string;
+  /** The picture on some payloads (`Message.avatarUrl`); same shape as `avatar`. */
+  avatarUrl?: string;
   whatsappId?: string;
   displayId?: string;
   contactId?: string;
