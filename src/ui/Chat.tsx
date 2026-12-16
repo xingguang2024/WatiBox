@@ -1,6 +1,6 @@
 import { t, tf } from "../i18n";
 import { effect, Image, List, Picker, signal, Text, View } from "nsh";
-import { clock, dayLabel, linkify, preview as shorten, windowLeft, type TextSegment } from "../format";
+import { clock, dayLabel, linkify, preview as shorten, trailingSpaces, windowLeft, type TextSegment } from "../format";
 import { currentChannel, draft, live, retry, sendFileDemo, sendTemplateDemo, sendVoiceDemo } from "../state";
 import { submit } from "../actions";
 import {
@@ -271,22 +271,24 @@ function MessageBody(props: { text: string; mine: boolean }) {
 
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start" }}>
-      {segments.map((segment: TextSegment) =>
-        segment.url ? (
+      {segments.map((segment: TextSegment, index) => {
+        const gap = index > 0 ? trailingSpaces(segments[index - 1].text) : 0;
+        const gapStyle = gap > 0 ? { marginLeft: gap * 3.4 } : undefined;
+        return segment.url ? (
           <Text
             onPress={() => {
               if (!openExternal(segment.url)) attachError.set(t("chat.linkFailed"));
             }}
-            style={{ ...base, color: p.accent, textDecorationLine: "underline", flexShrink: 1, maxWidth: "100%" }}
+            style={{ ...base, ...gapStyle, color: p.accent, textDecorationLine: "underline", flexShrink: 1, maxWidth: "100%" }}
           >
             {segment.text}
           </Text>
         ) : (
-          <Text style={{ ...base, flexShrink: 1, maxWidth: "100%" }}>
+          <Text style={{ ...base, ...gapStyle, flexShrink: 1, maxWidth: "100%" }}>
             {segment.text}
           </Text>
-        ),
-      )}
+        );
+      })}
     </View>
   );
 }

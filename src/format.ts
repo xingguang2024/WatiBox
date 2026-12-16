@@ -82,11 +82,22 @@ export function duration(seconds: number): string {
   return `${m}:${s < 10 ? "0" : ""}${s}`;
 }
 
-/** A URL in a message, as the web inbox finds them: http(s), bare domains with a
- * common top-level domain, and `www.` — enough to make a pasted link tappable
- * without turning every word with a dot into one. */
-const URL_PATTERN =
-  /((?:https?:\/\/|www\.)[^\s<>"']+[^\s<>"'.,;:!?)]|(?:[a-z0-9-]+\.)+(?:com|net|org|io|dev|app|co|ai|info|biz)(?:\/[^\s<>"']*[^\s<>"'.,;:!?)]|\/)?)/gi;
+/** A link in a message, as the web inbox finds them: http(s), bare domains with a
+ * common top-level domain, `www.`, e-mail addresses, and phone numbers with a
+ * country code or separators — enough to make what a message names tappable
+ * without turning every word with a dot (or a plain date) into one. */
+const LINK_PATTERN = new RegExp(
+  [
+    String.raw`(?:https?:\/\/|www\.)[^\s<>"']+[^\s<>"'.,;:!?)]`,
+    String.raw`(?:[a-z0-9-]+\.)+(?:com|net|org|io|dev|app|co|ai|info|biz)(?:\/[^\s<>"']*[^\s<>"'.,;:!?)]|\/)?`,
+    String.raw`[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+`,
+    // +55 11 99812-4471, +1 (415) 555-0188
+    String.raw`\+\d[\d \t().-]{6,}\d`,
+    // (11) 99812-4471, 11 99812-4471, 415-555-0188, 0800 123 4567
+    String.raw`(?:\(\d{2,4}\) ?|\b\d{2,4}[ .-]|\b\d{3}-)\d{3,5}[ .-]?\d{3,4}\b`,
+  ].join("|"),
+  "gi",
+);
 
 export interface TextSegment {
   text: string;
@@ -94,16 +105,32 @@ export interface TextSegment {
   url?: string;
 }
 
+/** Spaces a split text keeps at the end of a run: layout trims trailing
+ * whitespace, so the next run's margin stands in for them. */
+export function trailingSpaces(text: string): number {
+  const found = / +$/.exec(text);
+  return found ? found[0].length : 0;
+}
+
+/** Where a match goes: a web page, an e-mail, a phone number. */
+function hrefOf(raw: string): string {
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (/^www\./i.test(raw)) return `https://${raw}`;
+  if (/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(raw)) return `mailto:${raw}`;
+  if (/^[+(]?\d/.test(raw)) return `tel:${raw.replace(/[^\d+]/g, "")}`;
+  return `https://${raw}`;
+}
+
 /** Splits a message into text and links, in order. */
 export function linkify(text: string): TextSegment[] {
   const out: TextSegment[] = [];
   let last = 0;
 
-  for (const match of text.matchAll(URL_PATTERN)) {
+  for (const match of text.matchAll(LINK_PATTERN)) {
     const start = match.index ?? 0;
     const raw = match[0];
     if (start > last) out.push({ text: text.slice(last, start) });
-    out.push({ text: raw, url: /^https?:\/\//i.test(raw) ? raw : `https://${raw}` });
+    out.push({ text: raw, url: hrefOf(raw) });
     last = start + raw.length;
   }
 
@@ -116,6 +143,8 @@ export interface RichSegment {
   bold?: boolean;
   italic?: boolean;
   strike?: boolean;
+  /** Set when this run is a link; the address to open. */
+  url?: string;
 }
 
 /**
@@ -139,5 +168,22 @@ export function whatsappText(text: string): RichSegment[] {
   }
 
   if (last < text.length) out.push({ text: text.slice(last) });
+  return out;
+}
+
+/**
+ * A template's own text: WhatsApp's markup *and* the links, e-mails and phone
+ * numbers in it. Links are found first so an underscore in an address is not
+ * mistaken for italics.
+ */
+export function whatsappLinks(text: string): RichSegment[] {
+  const out: RichSegment[] = [];
+  for (const part of linkify(text)) {
+    if (part.url) {
+      out.push({ text: part.text, url: part.url });
+      continue;
+    }
+    for (const segment of whatsappText(part.text)) out.push(segment);
+  }
   return out;
 }

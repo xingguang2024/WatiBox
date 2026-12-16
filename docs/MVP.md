@@ -1422,3 +1422,17 @@ if (segments.every((segment) => !segment.url)) {
 ### 为什么测试看高度不看宽度
 
 这个引擎给 `Text` 报的 `layout().width` 是**未折行的固有宽度**（278），即使它其实已经折成 3 行（`height: 55`）。所以断言写成「高度 > 20 行数、右边界不超过面板宽度」，用它来抓「一行到底」的回归。
+
+## 55. 模板消息：卡片滚动、链接与号码可点（2026-12-16）
+
+对照 wati-frontend-app 的模板消息（`RichBroadcastMessageEvent`、`RichBroadcastMessageCarousels`、`TemplateContentPreview`）：
+
+| 前端 | 客户端此前 | 现在 |
+| --- | --- | --- |
+| 正文/头/尾/卡片文案用 `renderMessageLinks` 把 URL、`www.`、裸域名、邮箱变 `<a target="_blank">` | 只有按钮可点；正文只有 WhatsApp 标记解析，链接/邮箱/电话是死文字 | `linkify()` 增加邮箱和电话（`tel:`），新增 `whatsappLinks()` 同时保留 `*bold*`/`_italic_`/`~strike~`；`TemplateText` 统一渲染头/正文/尾/轮播卡文字/商品名 |
+| 轮播卡片左右箭头翻页（`SamplePrevArrow`/`SampleNextArrow`）+ 一次一张 | 只有横向 `Scroll`，触控板可滑，鼠标滚轮/没有箭头不好翻 | 加左右箭头（24pt 圆形，按 132+7 步进、`snapToInterval` 对齐），首尾自动隐藏；滚动偏移同步箭头状态 |
+| 目录 / 多商品 `max-height: 280px; overflow-y: auto` | 商品列表无限拉长气泡 | 超过 4 条时 `Scroll maxHeight: 280` |
+| CALL 按钮用 `phoneNumber` 拨号 | `tel:` 已有，但缺 `phoneNumber` 且标签本身是号码时点不动 | `hrefOf()` 兜底：标签像号码时也转 `tel:`；轮播卡里的 FLOW 按钮有 url 时跟随 url |
+| 段间空格 | 分段渲染后 `Text` 的尾部空格被平台裁掉（`Vejahttps://…`） | `trailingSpaces()` + 下一段 `marginLeft` 保留可见空格（普通气泡同步修） |
+
+测试：`src/live.test.ts` 钉住邮箱/电话/日期价格不误判、`whatsappLinks` 顺序；`tools/template-links.test.tsx` 用真实点击断言 `https://`、`mailto:`、`tel:`、CALL 按钮的跳转地址；`tools/messages.test.tsx` 断言 Josh 轮播箭头首尾显隐和来回翻页（106/106）。

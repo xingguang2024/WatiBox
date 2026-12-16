@@ -94,3 +94,24 @@ test("a carousel shows each card's body and the limited-time offer", async () =>
   expect(app.texts()).toContain("3 numbers · 10 agents");
   expect(await scrollUntil(app, "20% off the first year")).toBe(true);
 });
+
+test("a carousel steps through its cards with the arrows", async () => {
+  const app = await open("../App.tsx", { width: 392, height: 560 });
+  await app.type("Search chats", "josh");
+  await app.wait(350);
+  await app.press("Josh Kim");
+  await app.wait(300);
+
+  expect(app.count("id:template-carousel-right")).toBe(1);
+  expect(app.count("id:template-carousel-left")).toBe(0);
+
+  await app.press("id:template-carousel-right");
+  await app.wait(200);
+  expect(app.count("id:template-carousel-left")).toBe(1);
+  expect(app.count("id:template-carousel-right")).toBe(0);
+
+  await app.press("id:template-carousel-left");
+  await app.wait(200);
+  expect(app.count("id:template-carousel-right")).toBe(1);
+  expect(app.count("id:template-carousel-left")).toBe(0);
+});

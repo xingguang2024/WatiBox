@@ -1,9 +1,9 @@
 import { t, tf } from "../i18n";
-import { Clipboard, effect, Image, Scroll, signal, Text, View } from "nsh";
-import { ensure, uriOf } from "../media";
-import { clock, dayLabel, whatsappText, type RichSegment } from "../format";
+import { Clipboard, effect, Image, Scroll, signal, Text, View, type ScrollRef } from "nsh";
+import { ensure, openExternal, uriOf } from "../media";
+import { clock, dayLabel, trailingSpaces, whatsappLinks, type RichSegment } from "../format";
 import { palette } from "../theme";
-import type { TemplateButton, TemplateCard, TemplateData, TemplateHeader } from "../types";
+import type { TemplateButton, TemplateCard, TemplateData, TemplateHeader, TemplateProduct } from "../types";
 
 /** `HeaderMessageTemplateComponentType`: none, text, image, video, document. */
 const HEADER_BY_CODE: Record<number, string> = { 1: "text", 2: "image", 3: "video", 4: "document" };
@@ -52,7 +52,12 @@ function kindOf(button: TemplateButton): ButtonKind {
 
 function hrefOf(button: TemplateButton): string {
   const kind = kindOf(button);
-  if (kind === "call") return button.phoneNumber ? `tel:${button.phoneNumber.replace(/\s+/g, "")}` : "";
+  if (kind === "call") {
+    // A call button names its number; some templates put it in the label.
+    const number =
+      button.phoneNumber?.trim() || (/^[+(]?\d[\d\s().-]{5,}$/.test(button.text.trim()) ? button.text.trim() : "");
+    return number ? `tel:${number.replace(/[^\d+]/g, "")}` : "";
+  }
   return button.url ?? "";
 }
 
@@ -96,6 +101,7 @@ export function TemplateMessage(
   const sub = props.mine ? "rgba(255,255,255,0.66)" : p.sub;
   const hair = props.mine ? "rgba(255,255,255,0.18)" : p.hair;
   const fill = props.mine ? "rgba(255,255,255,0.12)" : p.chip;
+  const link = props.mine ? "#FFFFFF" : p.accent;
 
   const header = tpl.header;
   const kind = headerKind(header);
@@ -186,12 +192,39 @@ export function TemplateMessage(
 
       <View style={{ paddingHorizontal: 11, paddingTop: 9, paddingBottom: 8, gap: 4 }}>
         {kind === "text" && header?.text ? (
-          <Text style={{ fontSize: 13.5, fontWeight: "600", lineHeight: 18, color: fg }}>{header.text}</Text>
+          <TemplateText
+            text={header.text}
+            color={fg}
+            linkColor={link}
+            size={13.5}
+            lineHeight={18}
+            weight="600"
+            onOpenLink={props.onOpenLink}
+          />
         ) : null}
 
-        {tpl.body ? <TemplateBody text={tpl.body} color={fg} /> : null}
+        {tpl.body ? (
+          <TemplateText
+            text={tpl.body}
+            color={fg}
+            linkColor={link}
+            size={13}
+            lineHeight={18.5}
+            onOpenLink={props.onOpenLink}
+          />
+        ) : null}
 
-        {tpl.footer ? <Text style={{ fontSize: 10.5, color: sub, marginTop: 1 }}>{tpl.footer}</Text> : null}
+        {tpl.footer ? (
+          <TemplateText
+            text={tpl.footer}
+            color={sub}
+            linkColor={link}
+            size={10.5}
+            lineHeight={14}
+            marginTop={1}
+            onOpenLink={props.onOpenLink}
+          />
+        ) : null}
 
         {offer?.text || offerEnds ? (
           <View
@@ -215,64 +248,27 @@ export function TemplateMessage(
 
       {products.length > 0 ? (
         <View style={{ borderTopWidth: 1, borderColor: hair }}>
-          <Each of={products} key={(product) => product.name}>
-            {(product, index) => (
-              <View
-                onPress={product().url ? () => props.onOpenLink?.(product().url ?? "") : undefined}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 9,
-                  paddingHorizontal: 11,
-                  paddingVertical: 8,
-                  borderTopWidth: index() === 0 ? 0 : 1,
-                  borderColor: hair,
-                  cursor: product().url ? "pointer" : "default",
-                }}
-                hoverStyle={product().url ? { backgroundColor: fill } : undefined}
-              >
-                {product().imageUrl ? (
-                  <Image
-                    src={product().imageUrl}
-                    style={{ width: 40, height: 40, borderRadius: 7, objectFit: "cover" }}
-                  />
-                ) : (
-                  <View style={{ width: 40, height: 40, borderRadius: 7, backgroundColor: fill }} />
-                )}
-                <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                  <Text style={{ fontSize: 12.5, fontWeight: "500", color: fg }}>{product().name}</Text>
-                  {product().description ? (
-                    <Text style={{ fontSize: 10.5, lineHeight: 13.5, color: sub }}>
-                      {product().description}
-                    </Text>
-                  ) : null}
-                </View>
-                <Text style={{ fontSize: 11.5, fontWeight: "600", color: fg }}>
-                  {money(product().price, product().currency)}
-                </Text>
-              </View>
-            )}
-          </Each>
+          {products.length > 4 ? (
+            // A catalog can hold many items; scroll it as the web inbox does
+            // (280pt) instead of growing the bubble past the screen.
+            <Scroll testID="template-products" style={{ maxHeight: 280 }} scrollbar={false}>
+              <ProductRows products={products} mine={props.mine} onOpenLink={props.onOpenLink} />
+            </Scroll>
+          ) : (
+            <ProductRows products={products} mine={props.mine} onOpenLink={props.onOpenLink} />
+          )}
         </View>
       ) : null}
 
       {tpl.carouselCards && tpl.carouselCards.length > 0 ? (
-        <Scroll horizontal scrollbar={false} contentStyle={{ paddingHorizontal: 9, paddingBottom: 9, gap: 7 }}>
-          <View style={{ flexDirection: "row", gap: 7 }}>
-            <Each of={tpl.carouselCards} key={(card, index) => `${index}`}>
-              {(card) => (
-                <CarouselCard
-                  card={card()}
-                  mine={props.mine}
-                  onReply={props.onReply}
-                  onOpenLink={props.onOpenLink}
-                  onOpenImage={props.onOpenImage}
-                  onFlow={props.onFlow}
-                />
-              )}
-            </Each>
-          </View>
-        </Scroll>
+        <Carousel
+          cards={tpl.carouselCards}
+          mine={props.mine}
+          onReply={props.onReply}
+          onOpenLink={props.onOpenLink}
+          onOpenImage={props.onOpenImage}
+          onFlow={props.onFlow}
+        />
       ) : null}
 
       {tpl.buttons && tpl.buttons.length > 0 ? (
@@ -330,33 +326,213 @@ function TemplatePicture(props: { name: string; mine: boolean; onOpen: (uri: str
   );
 }
 
-/** The body in WhatsApp's own markup: bold, italic and strike, line breaks kept. */
-function TemplateBody(props: { text: string; color: string }) {
-  // Plain text stays one Text: a row of segments only wraps between them, so a
-  // long line would overflow the card instead of wrapping inside it.
-  if (!/[*_~]/.test(props.text)) {
-    return <Text style={{ fontSize: 13, lineHeight: 18.5, letterSpacing: -0.1, color: props.color }}>{props.text}</Text>;
+/**
+ * Template copy with WhatsApp's markup (*bold*, _italic_, ~strike~) and the
+ * links, e-mail addresses and phone numbers in it tappable. Plain text stays
+ * a single Text so it wraps inside the bubble, as the chat body does.
+ */
+function TemplateText(props: {
+  text: string;
+  color: string;
+  linkColor: string;
+  size: number;
+  lineHeight: number;
+  weight?: "400" | "500" | "600" | "700";
+  marginTop?: number;
+  onOpenLink?: (url: string) => void;
+}) {
+  const segments = whatsappLinks(props.text);
+  const base = {
+    fontSize: props.size,
+    lineHeight: props.lineHeight,
+    letterSpacing: -0.1,
+    color: props.color,
+    fontWeight: props.weight ?? "400",
+  } as const;
+
+  if (!segments.some((segment) => segment.url || segment.bold || segment.italic || segment.strike)) {
+    return <Text style={props.marginTop ? { ...base, marginTop: props.marginTop } : base}>{props.text}</Text>;
   }
 
+  const open = (url: string): void => {
+    if (props.onOpenLink) props.onOpenLink(url);
+    else openExternal(url);
+  };
+
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}>
-      {whatsappText(props.text).map((segment: RichSegment) => (
-        <Text
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", marginTop: props.marginTop }}>
+      {segments.map((segment: RichSegment, index) => {
+        const url = segment.url;
+        const gap = index > 0 ? trailingSpaces(segments[index - 1].text) : 0;
+        return (
+          <Text
+            onPress={url ? () => open(url) : undefined}
+            style={{
+              ...base,
+              marginLeft: gap > 0 ? gap * props.size * 0.26 : undefined,
+              color: url ? props.linkColor : props.color,
+              fontWeight: segment.bold ? "700" : props.weight ?? "400",
+              fontStyle: segment.italic ? "italic" : "normal",
+              textDecorationLine: url ? "underline" : segment.strike ? "line-through" : "none",
+              flexShrink: 1,
+              maxWidth: "100%",
+            }}
+          >
+            {segment.text}
+          </Text>
+        );
+      })}
+    </View>
+  );
+}
+
+/** The rows of a catalog / multi-product template. */
+function ProductRows(props: { products: TemplateProduct[]; mine: boolean; onOpenLink?: (url: string) => void }) {
+  const p = palette();
+  const fg = props.mine ? p.onBubbleOut : p.text;
+  const sub = props.mine ? "rgba(255,255,255,0.66)" : p.sub;
+  const hair = props.mine ? "rgba(255,255,255,0.18)" : p.hair;
+  const fill = props.mine ? "rgba(255,255,255,0.12)" : p.chip;
+  const link = props.mine ? "#FFFFFF" : p.accent;
+
+  return (
+    <Each of={props.products} key={(product) => product.name}>
+      {(product, index) => (
+        <View
+          onPress={product().url ? () => props.onOpenLink?.(product().url ?? "") : undefined}
           style={{
-            fontSize: 13,
-            lineHeight: 18.5,
-            letterSpacing: -0.1,
-            color: props.color,
-            flexShrink: 1,
-            maxWidth: "100%",
-            fontWeight: segment.bold ? "700" : "400",
-            fontStyle: segment.italic ? "italic" : "normal",
-            textDecorationLine: segment.strike ? "line-through" : "none",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 9,
+            paddingHorizontal: 11,
+            paddingVertical: 8,
+            borderTopWidth: index() === 0 ? 0 : 1,
+            borderColor: hair,
+            cursor: product().url ? "pointer" : "default",
           }}
+          hoverStyle={product().url ? { backgroundColor: fill } : undefined}
         >
-          {segment.text}
-        </Text>
-      ))}
+          {product().imageUrl ? (
+            <Image src={product().imageUrl} style={{ width: 40, height: 40, borderRadius: 7, objectFit: "cover" }} />
+          ) : (
+            <View style={{ width: 40, height: 40, borderRadius: 7, backgroundColor: fill }} />
+          )}
+          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+            <TemplateText
+              text={product().name}
+              color={fg}
+              linkColor={link}
+              size={12.5}
+              lineHeight={17}
+              weight="500"
+              onOpenLink={props.onOpenLink}
+            />
+            {product().description ? (
+              <TemplateText
+                text={product().description ?? ""}
+                color={sub}
+                linkColor={link}
+                size={10.5}
+                lineHeight={13.5}
+                onOpenLink={props.onOpenLink}
+              />
+            ) : null}
+          </View>
+          <Text style={{ fontSize: 11.5, fontWeight: "600", color: fg }}>
+            {money(product().price, product().currency)}
+          </Text>
+        </View>
+      )}
+    </Each>
+  );
+}
+
+/** A carousel of cards: swipe or scroll sideways, or step with the arrows. */
+const CARD_WIDTH = 132;
+const CARD_GAP = 7;
+const CARD_STEP = CARD_WIDTH + CARD_GAP;
+const CAROUSEL_PADDING = 9;
+
+function Carousel(props: { cards: TemplateCard[]; mine: boolean } & TemplateActions) {
+  const offset = signal(0);
+  const maxOffset = signal(0);
+  let scroller: ScrollRef | null = null;
+
+  function move(delta: number): void {
+    const next = Math.max(0, Math.min(offset() + delta, maxOffset()));
+    if (next === offset()) return;
+    scroller?.scrollTo({ x: next, animated: true });
+    offset.set(next);
+  }
+
+  const count = props.cards.length;
+  const contentWidth = count * CARD_WIDTH + (count - 1) * CARD_GAP + CAROUSEL_PADDING * 2;
+
+  return (
+    <View style={{ position: "relative" }}>
+      <Scroll
+        ref={(node) => {
+          scroller = node;
+        }}
+        testID="template-carousel"
+        horizontal
+        scrollbar={false}
+        snapToInterval={CARD_STEP}
+        onLayout={(e) => maxOffset.set(Math.max(0, contentWidth - e.bounds.size.width))}
+        onScroll={(e) => {
+          offset.set(e.offset.x);
+          maxOffset.set(Math.max(0, e.contentSize.width - e.size.width));
+        }}
+        contentStyle={{ paddingHorizontal: CAROUSEL_PADDING, paddingBottom: 9, gap: CARD_GAP }}
+      >
+        <View style={{ flexDirection: "row", gap: CARD_GAP }}>
+          <Each of={props.cards} key={(card, index) => `${index}`}>
+            {(card) => (
+              <CarouselCard
+                card={card()}
+                mine={props.mine}
+                onReply={props.onReply}
+                onOpenLink={props.onOpenLink}
+                onOpenImage={props.onOpenImage}
+                onFlow={props.onFlow}
+              />
+            )}
+          </Each>
+        </View>
+      </Scroll>
+
+      {count > 1 && offset() > 1 ? <CarouselArrow side="left" onPress={() => move(-CARD_STEP)} /> : null}
+      {count > 1 && maxOffset() > 1 && offset() < maxOffset() - 1 ? (
+        <CarouselArrow side="right" onPress={() => move(CARD_STEP)} />
+      ) : null}
+    </View>
+  );
+}
+
+function CarouselArrow(props: { side: "left" | "right"; onPress: () => void }) {
+  return (
+    <View
+      testID={`template-carousel-${props.side}`}
+      onPress={props.onPress}
+      style={{
+        position: "absolute",
+        top: 20,
+        left: props.side === "left" ? 2 : undefined,
+        right: props.side === "right" ? 2 : undefined,
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        backgroundColor: "rgba(0,0,0,0.55)",
+        alignItems: "center",
+        justifyContent: "center",
+        cursor: "pointer",
+        zIndex: 2,
+      }}
+      hoverStyle={{ backgroundColor: "rgba(0,0,0,0.72)" }}
+    >
+      <Text style={{ fontSize: 14, lineHeight: 16, color: "#FFFFFF", fontWeight: "600" }}>
+        {props.side === "left" ? "‹" : "›"}
+      </Text>
     </View>
   );
 }
@@ -494,11 +670,12 @@ function CarouselCard(
   const sub = props.mine ? "rgba(255,255,255,0.66)" : p.sub;
   const hair = props.mine ? "rgba(255,255,255,0.18)" : p.hair;
   const fill = props.mine ? "rgba(255,255,255,0.12)" : p.chip;
+  const link = props.mine ? "#FFFFFF" : p.accent;
 
   return (
     <View
       style={{
-        width: 132,
+        width: CARD_WIDTH,
         borderRadius: 12,
         overflow: "hidden",
         backgroundColor: props.mine ? "rgba(255,255,255,0.12)" : p.chip,
@@ -510,25 +687,63 @@ function CarouselCard(
           style={{ cursor: "pointer" }}
           hoverStyle={{ opacity: 0.94 }}
         >
-          <Image src={c.imageUrl} style={{ width: 132, height: 64, objectFit: "cover" }} />
+          <Image src={c.imageUrl} style={{ width: CARD_WIDTH, height: 64, objectFit: "cover" }} />
         </View>
       ) : (
         <View style={{ height: 64, backgroundColor: props.mine ? "rgba(255,255,255,0.10)" : p.hair }} />
       )}
 
       <View style={{ paddingHorizontal: 8, paddingTop: 6, paddingBottom: 8, gap: 2 }}>
-        {c.title ? <Text style={{ fontSize: 12, fontWeight: "600", color: fg }}>{c.title}</Text> : null}
-        {c.subtitle ? (
-          <Text style={{ fontSize: 10.5, lineHeight: 14, color: sub }}>{c.subtitle}</Text>
+        {c.title ? (
+          <TemplateText
+            text={c.title}
+            color={fg}
+            linkColor={link}
+            size={12}
+            lineHeight={16}
+            weight="600"
+            onOpenLink={props.onOpenLink}
+          />
         ) : null}
-        {c.body ? <Text style={{ fontSize: 10.5, lineHeight: 14, color: fg }}>{c.body}</Text> : null}
+        {c.subtitle ? (
+          <TemplateText
+            text={c.subtitle}
+            color={sub}
+            linkColor={link}
+            size={10.5}
+            lineHeight={14}
+            onOpenLink={props.onOpenLink}
+          />
+        ) : null}
+        {c.body ? (
+          <TemplateText
+            text={c.body}
+            color={fg}
+            linkColor={link}
+            size={10.5}
+            lineHeight={14}
+            onOpenLink={props.onOpenLink}
+          />
+        ) : null}
 
       {c.products && c.products.length > 0 ? (
         <View style={{ marginTop: 3, gap: 2 }}>
           <Each of={c.products.slice(0, 3)} key="index">
             {(product) => (
-              <View style={{ flexDirection: "row", gap: 5 }}>
-                <Text style={{ flex: 1, fontSize: 10, color: fg }}>{product().name}</Text>
+              <View
+                onPress={product().url ? () => props.onOpenLink?.(product().url ?? "") : undefined}
+                style={{ flexDirection: "row", gap: 5, cursor: product().url ? "pointer" : "default" }}
+              >
+                <View style={{ flex: 1 }}>
+                  <TemplateText
+                    text={product().name}
+                    color={fg}
+                    linkColor={link}
+                    size={10}
+                    lineHeight={13}
+                    onOpenLink={props.onOpenLink}
+                  />
+                </View>
                 <Text style={{ fontSize: 10, color: sub }}>{money(product().price, product().currency)}</Text>
               </View>
             )}
@@ -546,8 +761,10 @@ function CarouselCard(
                 <View
                   onPress={() => {
                     if (kind === "link" || kind === "call") props.onOpenLink?.(hrefOf(button()));
-                    else if (kind === "flow") props.onFlow?.(button().text);
-                    else if (kind === "copy") copyCode(button());
+                    else if (kind === "flow") {
+                      if (button().url) props.onOpenLink?.(button().url ?? "");
+                      else props.onFlow?.(button().text);
+                    } else if (kind === "copy") copyCode(button());
                     else props.onReply?.(button().text);
                   }}
                   style={{
@@ -560,7 +777,7 @@ function CarouselCard(
                   }}
                   hoverStyle={{ backgroundColor: fill }}
                 >
-                  <Text style={{ fontSize: 10.5, fontWeight: "500", color: kind === "link" || kind === "call" ? p.accent : fg }}>
+                  <Text style={{ fontSize: 10.5, fontWeight: "500", color: kind === "link" || kind === "call" ? link : fg }}>
                     {kind === "link" || kind === "call" ? `${button().text} ↗` : button().text}
                   </Text>
                 </View>

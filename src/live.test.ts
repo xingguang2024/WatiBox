@@ -2,7 +2,7 @@
 // from an internal API that has no compatibility promise (docs/api-map.md).
 import { expect, test } from "nsh/test";
 import { moreHistory, parseLocation, toChannel, toMessage, toMs } from "./live";
-import { linkify } from "./format";
+import { linkify, whatsappLinks } from "./format";
 import * as api from "./api";
 import { deriveApiHost, normalizeHost, parseProfile } from "./session";
 
@@ -313,6 +313,36 @@ test("a link in a message becomes a segment of its own", () => {
     { text: "." },
   ]);
   expect(linkify("sem link aqui")).toEqual([{ text: "sem link aqui" }]);
+});
+
+test("e-mail addresses and phone numbers are links too", () => {
+  expect(linkify("Escreva para ajuda@wati.io ou ligue +55 11 99812-4471.")).toEqual([
+    { text: "Escreva para " },
+    { text: "ajuda@wati.io", url: "mailto:ajuda@wati.io" },
+    { text: " ou ligue " },
+    { text: "+55 11 99812-4471", url: "tel:+5511998124471" },
+    { text: "." },
+  ]);
+  expect(linkify("Ligue (11) 99812-4471 agora")).toEqual([
+    { text: "Ligue " },
+    { text: "(11) 99812-4471", url: "tel:11998124471" },
+    { text: " agora" },
+  ]);
+  // Dates, times and prices are not phone numbers.
+  expect(linkify("12/11/2026 · 2026-12-11 · 17:37 · 9,680.20")).toEqual([
+    { text: "12/11/2026 · 2026-12-11 · 17:37 · 9,680.20" },
+  ]);
+});
+
+test("a template keeps its markup and its links in order", () => {
+  expect(whatsappLinks("Olá *Ana*, veja https://wati.io/precos e ligue +1 415 555 0100")).toEqual([
+    { text: "Olá " },
+    { text: "Ana", bold: true },
+    { text: ", veja " },
+    { text: "https://wati.io/precos", url: "https://wati.io/precos" },
+    { text: " e ligue " },
+    { text: "+1 415 555 0100", url: "tel:+14155550100" },
+  ]);
 });
 
 // Shapes from a real live thread (2026-12-11): `type` is a number on ticket
