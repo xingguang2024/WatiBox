@@ -106,12 +106,12 @@ test("a carousel steps through its cards with the arrows", async () => {
   expect(app.count("id:template-carousel-left")).toBe(0);
 
   await app.press("id:template-carousel-right");
-  await app.wait(200);
+  await app.waitFor("id:template-carousel-left");
   expect(app.count("id:template-carousel-left")).toBe(1);
   expect(app.count("id:template-carousel-right")).toBe(0);
 
   await app.press("id:template-carousel-left");
-  await app.wait(200);
+  await app.waitFor("id:template-carousel-right");
   expect(app.count("id:template-carousel-right")).toBe(1);
   expect(app.count("id:template-carousel-left")).toBe(0);
 });
