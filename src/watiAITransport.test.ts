@@ -1,7 +1,7 @@
 import { agentOrigin } from "./watiAI";
 import { expect, test } from "nsh/test";
 import { t } from "./i18n";
-import { historyMessages, readTurn } from "./watiAITransport";
+import { historyMessages, readTurn, suggestionsOf, TurnInterrupted } from "./watiAITransport";
 
 test("history only shows authored messages and public text blocks", () => {
   const messages = [
@@ -60,4 +60,58 @@ test("agent hosts are fixed per environment and unknown hosts are rejected", () 
   expect(agentOrigin("https://mt-dev-analytics-server.watiapp.io")).toBe("https://mt-dev-inbox-wati-agent-platform.watiapp.io");
   expect(agentOrigin("https://qa-server.wati.io")).toBe(null);
   expect(agentOrigin("https://live-mt-server.wati.io.example.org")).toBe(null);
+});
+
+test("only interrupted turns and SSE errors with a receipt are recoverable", async () => {
+  const ids: string[] = [];
+  const interrupted = (response: Response) => readTurn(response, id => ids.push(id), () => {})
+    .catch(error => error instanceof TurnInterrupted);
+  expect(await interrupted(stream(["error", { turn_id: "turn", error: "private" }]))).toBe(true);
+  expect(ids).toEqual(["turn"]);
+  expect(await interrupted(stream(["error", { error: "private" }]))).toBe(false);
+  expect(await interrupted(stream(["done", { message: {} }]))).toBe(true);
+  expect(await interrupted(stream(["llm_stream", { content: "draft" }]))).toBe(true);
+  expect(await interrupted(new Response("bad JSON"))).toBe(true);
+});
+
+test("only public labels reach tool and suggestion hooks", async () => {
+  const labels: string[] = [];
+  const response = stream(
+    ["tool_executed", { name: "internal", args: "private" }],
+    ["tool_executed", { label: "Searching", input: "private", output: "private" }],
+    ["done", { message: { text: "Answer" }, follow_ups: [] }],
+    ["follow_ups", { follow_up_actions: [{ message: " Next ", kind: "act", link: { url: "private" } }], follow_ups: ["fallback"] }],
+  );
+  expect(await readTurn(response, () => {}, () => {}, {
+    tool: label => labels.push(label), suggestions: items => labels.push(...items),
+  })).toBe("Answer");
+  expect(labels).toEqual(["Searching", "Next"]);
+});
+
+test("history, JSON and done support structured and plain suggestions", async () => {
+  const message = { text: "Answer", follow_up_actions: [{ message: "More" }, { args: "private" }] };
+  expect(suggestionsOf(message)).toEqual(["More"]);
+  const results: string[][] = [];
+  for (const response of [new Response(JSON.stringify({ message })),
+    stream(["done", { message: { text: "Answer" }, follow_ups: [null, "", " Next "] }])]) {
+    await readTurn(response, () => {}, () => {}, { suggestions: items => results.push(items) });
+  }
+  expect(results).toEqual([["More"], ["Next"]]);
+});
+
+test("heartbeats count as activity and malformed trailing frames preserve done", async () => {
+  let chunks = 0;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const frame of [": heartbeat", 'event: done\ndata: {"message":{"text":"Answer"}}', "event: follow_ups\ndata: {"]) {
+        controller.enqueue(new TextEncoder().encode(frame + "\n\n"));
+      }
+      controller.close();
+    },
+  });
+  const response = new Response(body, { headers: { "Content-Type": "text/event-stream" } });
+  expect(await readTurn(response, () => {}, () => {}, {
+    activity: () => { chunks++; }, suggestions: () => {},
+  })).toBe("Answer");
+  expect(chunks).toBe(3);
 });

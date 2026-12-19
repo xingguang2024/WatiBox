@@ -3,7 +3,11 @@ import { Input } from "nsh/base";
 import { isRtl, t } from "../i18n";
 import { live } from "../state";
 import { palette } from "../theme";
-import { aiSending, aiBusy, aiDraft, aiError, aiMessages, aiStopping, newAI, retryAI, sendAI, stopAI } from "../watiAI";
+import {
+  aiBrowsing, aiBusy, aiDraft, aiError, aiMessages, aiPending, aiProgress, aiRecent, aiSending,
+  aiStopping, aiSuggestions, aiVerified, browseAI, closeHistory, newAI, retryAI, selectAI, sendAI, stopAI,
+} from "../watiAI";
+import { AIAnswer } from "./AIAnswer";
 
 function Sparkle(props: { size: number }) {
   const p = palette();
@@ -40,7 +44,8 @@ export function WatiAIRow(props: { onOpen: () => void }) {
 export function WatiAIChat(props: { onBack: () => void; onSettings: () => void }) {
   const p = palette();
   const idle = () => !aiBusy() && !aiStopping();
-  const canSend = () => live() && idle() && aiDraft().trim().length > 0;
+  const ready = () => live() && idle() && !aiPending() && !aiBrowsing() && aiVerified();
+  const canSend = () => ready() && aiDraft().trim().length > 0;
   const submit = () => {
     if (canSend()) void sendAI();
   };
@@ -49,12 +54,19 @@ export function WatiAIChat(props: { onBack: () => void; onSettings: () => void }
     <View style={{ flex: 1, backgroundColor: p.surface }}>
       <View desktop={{ windowDrag: true }} style={{ flexDirection: "row", alignItems: "center", gap: 8,
         height: 50, paddingLeft: 6, paddingRight: 12, borderBottomWidth: 1, borderColor: p.hair }}>
-        <View testID="ai-back" onPress={() => props.onBack()} hoverStyle={{ backgroundColor: p.chip }}
+        <View testID="ai-back" onPress={() => aiBrowsing() ? closeHistory() : props.onBack()} hoverStyle={{ backgroundColor: p.chip }}
           style={{ width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
           <Text style={{ fontSize: 15, color: p.sub, marginTop: -2 }}>{isRtl() ? "›" : "‹"}</Text>
         </View>
         <Sparkle size={26} />
-        <Text style={{ flex: 1, fontSize: 13, fontWeight: "600", color: p.text }}>Wati AI</Text>
+        <Text style={{ flex: 1, fontSize: 13, fontWeight: "600", color: p.text, minWidth: 0, numberOfLines: 1 }}>{aiBrowsing() ? t("ai.history") : "Wati AI"}</Text>
+        {live() && !aiBrowsing() ? (
+          <View testID="ai-history" onPress={() => { if (idle()) void browseAI(); }} hoverStyle={{ backgroundColor: p.accentSoft }}
+            style={{ paddingHorizontal: 7, paddingVertical: 6, borderRadius: 12, opacity: idle() ? 1 : 0.5,
+              cursor: idle() ? "pointer" : "default" }}>
+            <Text style={{ fontSize: 11.5, fontWeight: "500", color: p.sub }}>{t("ai.history")}</Text>
+          </View>
+        ) : null}
         {live() ? (
           <View testID="ai-new" onPress={() => { if (idle()) void newAI(); }} hoverStyle={{ backgroundColor: p.accentSoft }}
             style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 12, backgroundColor: p.chip,
@@ -64,7 +76,23 @@ export function WatiAIChat(props: { onBack: () => void; onSettings: () => void }
         ) : null}
       </View>
 
-      {!live() || aiMessages().length === 0 ? (
+      {live() && aiBrowsing() ? (
+        aiRecent().length ? (
+          <List each={aiRecent()} keyExtractor={(row) => row.id} estimatedItemSize={44} style={{ flex: 1 }}>
+            {(row) => (
+              <View testID={`ai-history-${row().id}`} onPress={() => { if (idle()) void selectAI(row().id); }}
+                hoverStyle={{ backgroundColor: p.chip }} style={{ padding: 13, borderBottomWidth: 1, borderColor: p.hair,
+                  cursor: idle() ? "pointer" : "default" }}>
+                <Text style={{ fontSize: 13, numberOfLines: 2, color: p.text }}>{row().title || t("ai.new")}</Text>
+              </View>
+            )}
+          </List>
+        ) : (
+          <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+            <Text style={{ fontSize: 13, color: p.sub }}>{aiBusy() ? t("ai.working") : aiError() ? "" : t("ai.noHistory")}</Text>
+          </View>
+        )
+      ) : !live() || aiMessages().length === 0 ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 32, gap: 12 }}>
           <Sparkle size={46} />
           <Text style={{ fontSize: 14, fontWeight: "500", color: p.text, textAlign: "center" }}>
@@ -82,20 +110,38 @@ export function WatiAIChat(props: { onBack: () => void; onSettings: () => void }
           estimatedItemSize={72} scrollbar={false} style={{ flex: 1 }} contentStyle={{ paddingVertical: 8 }}>
           {(message) => (
             <View style={{ paddingHorizontal: 12, paddingVertical: 4, alignItems: message().mine ? "flex-end" : "flex-start" }}>
-              <View selectable style={{ maxWidth: 320, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 15,
+              <View selectable style={{ maxWidth: "100%", minWidth: 0, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 15,
                 backgroundColor: message().mine ? p.bubbleOut : p.bubbleIn }}>
-                <Text style={{ fontSize: 13, lineHeight: 19, color: message().mine ? p.onBubbleOut : p.text }}>
-                  {message().text || (aiBusy() ? t("ai.working") : t("ai.stopped"))}
-                </Text>
+                {!message().mine && message().text ? (
+                  <AIAnswer text={message().text} />
+                ) : (
+                  <Text style={{ fontSize: 13, lineHeight: 19, color: message().mine ? p.onBubbleOut : p.text }}>
+                    {message().text || (aiBusy() ? t("ai.working") : aiPending() ? t("ai.pending") : t("ai.stopped"))}
+                  </Text>
+                )}
               </View>
             </View>
           )}
         </List>
       )}
 
-      {live() && aiError() ? (
+      {live() && !aiBrowsing() && aiProgress() ? (
+        <Text style={{ paddingHorizontal: 14, paddingVertical: 4, fontSize: 12, color: p.sub, numberOfLines: 2 }}>{aiProgress()}</Text>
+      ) : null}
+      {ready() && aiSuggestions().length > 0 ? (
+        <View style={{ paddingHorizontal: 10, gap: 4 }}>
+          {aiSuggestions().map((suggestion) => (
+            <View onPress={() => aiDraft.set(suggestion)} hoverStyle={{ backgroundColor: p.accentSoft }}
+              style={{ alignSelf: "flex-start", maxWidth: "100%", backgroundColor: p.chip, borderRadius: 12,
+                paddingHorizontal: 10, paddingVertical: 5, cursor: "pointer" }}>
+              <Text style={{ fontSize: 12, color: p.text, numberOfLines: 2 }}>{suggestion}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {live() && (aiError() || (aiPending() && idle() && !aiBrowsing())) ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 6 }}>
-          <Text style={{ flex: 1, fontSize: 12, color: p.danger }}>{aiError()}</Text>
+          <Text style={{ flex: 1, fontSize: 12, color: p.danger }}>{aiError() || t("ai.pending")}</Text>
           {!aiSending() ? (
             <View testID="ai-retry" onPress={() => { void retryAI(); }} hoverStyle={{ backgroundColor: p.accentSoft }}
               style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12, backgroundColor: p.chip, cursor: "pointer" }}>
@@ -105,7 +151,7 @@ export function WatiAIChat(props: { onBack: () => void; onSettings: () => void }
         </View>
       ) : null}
 
-      {live() ? (
+      {live() && !aiBrowsing() ? (
         <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 10, paddingVertical: 9 }}>
           <View style={{ flex: 1, minHeight: 34, maxHeight: 110, justifyContent: "center", backgroundColor: p.chip,
             borderRadius: 16, paddingHorizontal: 12, paddingVertical: 7 }}

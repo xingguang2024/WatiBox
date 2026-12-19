@@ -200,8 +200,14 @@ WatiBox 在搜索框下方固定显示 Wati AI。打开联系人后可发送文�
 
 `src/watiAI.ts` 直接调用上述服务，复用登录会话和 401 续期。开发环境 `mt-dev-*.watiapp.io` 对应 `https://mt-dev-inbox-wati-agent-platform.watiapp.io`，生产 `*.wati.io` 对应 `https://wati-agent-platform.wati.io`。未知环境不转发凭证。服务端决定账号是否可访问。只保存按环境、API 主机、租户和已验证用户区分的最近线程 ID。重新登录时通过 `GET /threads/{id}/messages?include_recent=1` 恢复该线程。新对话只清除本地指向，不删除平台历史。
 
-`src/watiAITransport.ts` 处理 SSE 增量、草稿撤回和最终消息，也支持 JSON 回复。断流后查询输入回执和轮次状态，手动重试复用原输入键。收到轮次 ID 后，停止按钮调用 `POST /threads/{id}/turns/{turn}/stop`。本版支持文字，复杂交互卡片、审批和附件仍需在 Web 端处理。
+### 生成、恢复与历史
+
+- 请求遇到 401 或 `WORKSPACE_FORBIDDEN` 时最多续期一次。Access Token 变化后，先通过 `/me` 重新核对身份。用户或租户改变时清除当前对话和草稿，阻止重放旧提问。套餐限制不触发续期。
+- `src/watiAITransport.ts` 处理 SSE 增量、草稿撤回、工具标签、最终消息和追问，也支持 JSON 回复。连续 90 秒未收到流数据时，转为查询任务状态。带轮次 ID 的错误事件也进入恢复流程。
+- 点停止时若尚未收到首帧，先用 `input_key` 获取回执。仅在服务端确认 `stopped` 后显示已停止，`stopping` 表示仍在等待。若生成已完成则保留最终答案。
+- 状态服务暂不可用时，保留部分回复，重试只查状态。确认找不到原轮次后，重发同一提问会复用输入键，修改提问则生成新键。重新打开应用时，若历史最后一条用户消息有轮次 ID 且没有答案，自动查询该轮结果。
+- 历史列表显示最近 20 个对话。身份验证成功后即使历史加载失败，也可新建对话。支持基础 Markdown、HTTP(S) 链接、复制原文和追问预填，追问需用户确认后才发送。复杂交互卡片、审批和附件仍需在 Web 端处理。
 
 回归测试使用 `nsh test tools/wati-ai.test.tsx` 和 `nsh test src/watiAITransport.test.ts`，网络均由模拟服务提供。
 
-macOS 宿主截图使用模拟数据。[置顶联系人](shots/mac-list.png) · [AI 对话](shots/mac-wati-ai.png)
+macOS 宿主截图使用模拟数据。[置顶联系人](shots/mac-list.png) · [AI 对话](shots/mac-wati-ai.png) · [历史列表](shots/mac-wati-ai-history.png)
