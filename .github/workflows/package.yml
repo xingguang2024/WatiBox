@@ -147,12 +147,31 @@ jobs:
           [[ "$SIGN_ID" =~ ^[0-9A-F]{40}$ ]]
           KEYCHAIN="$RUNNER_TEMP/watibox.keychain-db"
           P12="$RUNNER_TEMP/watibox.p12"
-          trap 'rm -f "$P12"; security delete-keychain "$KEYCHAIN" >/dev/null 2>&1 || true' EXIT
+          ORIGINAL_KEYCHAINS=()
+          while IFS= read -r entry; do
+            entry="${entry#"${entry%%[![:space:]]*}"}"
+            entry="${entry%\"}"
+            entry="${entry#\"}"
+            if [ -n "$entry" ]; then ORIGINAL_KEYCHAINS+=("$entry"); fi
+          done < <(security list-keychains -d user)
+          cleanup() {
+            rm -f "$P12"
+            if [ "${#ORIGINAL_KEYCHAINS[@]}" -gt 0 ]; then
+              security list-keychains -d user -s "${ORIGINAL_KEYCHAINS[@]}" >/dev/null 2>&1 || true
+            fi
+            security delete-keychain "$KEYCHAIN" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
           KEY_PASSWORD=$(openssl rand -hex 32)
           echo "::add-mask::$KEY_PASSWORD"
           printf '%s' "$CERTIFICATE" | base64 -D > "$P12"
           unset CERTIFICATE
           security create-keychain -p "$KEY_PASSWORD" "$KEYCHAIN"
+          if [ "${#ORIGINAL_KEYCHAINS[@]}" -gt 0 ]; then
+            security list-keychains -d user -s "$KEYCHAIN" "${ORIGINAL_KEYCHAINS[@]}"
+          else
+            security list-keychains -d user -s "$KEYCHAIN"
+          fi
           security set-keychain-settings -lut 600 "$KEYCHAIN"
           security unlock-keychain -p "$KEY_PASSWORD" "$KEYCHAIN"
           security import "$P12" -k "$KEYCHAIN" -P "$CERT_PASSWORD" -T /usr/bin/codesign
