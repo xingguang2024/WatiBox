@@ -185,3 +185,23 @@
 - 有 `refreshToken` 时只用 OIDC。遇到临时错误，分别等待 1 秒和 3 秒重试，三次失败后暂停 30 秒。只有 access token 时使用租户端点，已失效的凭证仍需重新导入。
 - 同一会话的并发请求共享刷新任务。换账号后丢弃旧响应。REST、定时器和 SignalR 续期后同步连接，旧 socket 的回调不影响新连接。
 - 设置页显示有效期、上次成功时间、预计下次续期时间和错误状态。多个客户端仍可能轮换同一个 refresh token，桌面端无法同步浏览器后来取得的凭证。
+
+## Wati AI
+
+WatiBox 在搜索框下方固定显示 Wati AI。打开联系人后可发送文字、按回车追问、停止生成或开始新对话。未登录时显示设置入口。AI 对话不写入客户会话，不影响客户未读数或筛选。
+
+### Web 端调用链
+
+- `wati-frontend-app/packages/layouts/src/HeaderNavBar/AskWati/useWorkforceBridge.ts` 将 `ASK_WATI_PANEL_URL` 作为跨域 iframe 的地址，通过 `WF_AUTH` 传递 `tenantId` 和当前 access token。续期后宿主重新推送凭证。
+- `wati-agent-platform/web/src/bridge.ts` 和 `web/src/api.ts` 调用面板同源的 `GET /me` 校验租户，使用 `verified_user_id`。后续调用携带 `X-Tenant-Id`、`X-User-Id`、`X-Wati-Token` 和 `X-Wati-Task-Authorization`。
+- `web/src/port/AskWatiPort.tsx` 普通 Ask 对话首条消息通过 `POST /threads` 创建 `kind=recent` 的线程，向 `POST /chat/stream` 发送 `thread_id`、`input_key`、`timezone`、`text`。只有指定 Workforce 自定义智能体才需要 `agent_id`。
+
+### 原生接入
+
+`src/watiAI.ts` 直接调用上述服务，复用登录会话和 401 续期。开发环境 `mt-dev-*.watiapp.io` 对应 `https://mt-dev-inbox-wati-agent-platform.watiapp.io`，生产 `*.wati.io` 对应 `https://wati-agent-platform.wati.io`。未知环境不转发凭证。服务端决定账号是否可访问。只保存按环境、API 主机、租户和已验证用户区分的最近线程 ID。重新登录时通过 `GET /threads/{id}/messages?include_recent=1` 恢复该线程。新对话只清除本地指向，不删除平台历史。
+
+`src/watiAITransport.ts` 处理 SSE 增量、草稿撤回和最终消息，也支持 JSON 回复。断流后查询输入回执和轮次状态，手动重试复用原输入键。收到轮次 ID 后，停止按钮调用 `POST /threads/{id}/turns/{turn}/stop`。本版支持文字，复杂交互卡片、审批和附件仍需在 Web 端处理。
+
+回归测试使用 `nsh test tools/wati-ai.test.tsx` 和 `nsh test src/watiAITransport.test.ts`，网络均由模拟服务提供。
+
+macOS 宿主截图使用模拟数据。[置顶联系人](shots/mac-list.png) · [AI 对话](shots/mac-wati-ai.png)

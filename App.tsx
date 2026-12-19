@@ -13,6 +13,8 @@ import { MOTION, MOTION as M } from "./src/motion";
 import { signalrConnected } from "./src/signalr";
 import { connect as connectLive, loadFirstPage, openThread, refreshList } from "./src/live";
 import { loadSession } from "./src/session";
+import { WatiAIChat, WatiAIRow } from "./src/ui/WatiAI";
+import { openAIChat, resetAI } from "./src/watiAI";
 import { ChannelList } from "./src/ui/ChannelList";
 import { ChannelRail } from "./src/ui/ChannelRail";
 import { ChannelBadge } from "./src/ui/ChannelBadge";
@@ -311,6 +313,12 @@ function ListPane() {
         ) : null}
       </View>
 
+      <WatiAIRow onOpen={() => {
+        selectedId.set(null);
+        view.set("ai");
+        void openAIChat();
+      }} />
+
       {live() && channels().length === 0 && (listLoading() || listError()) ? (
         <View style={{ paddingHorizontal: 18, paddingVertical: 16, gap: 8 }}>
           <Text style={{ fontSize: 12, lineHeight: 17, color: p.sub }}>
@@ -443,7 +451,9 @@ function Panel() {
             </View>
           )}
         >
-          {view() === "chat" ? <Chat onBack={backToList} /> : <ListPane />}
+          {view() === "ai" ? (
+            <WatiAIChat onBack={backToList} onSettings={() => { sheetReason.set(""); sheet.set(true); }} />
+          ) : view() === "chat" ? <Chat onBack={backToList} /> : <ListPane />}
           {sheet() ? <SettingsSheet reason={sheetReason()} onClose={() => sheet.set(false)} /> : null}
         </ErrorBoundary>
       </View>
@@ -497,6 +507,10 @@ function App() {
     sheet.set(true);
     showPanel(null);
     sessionLost.set("");
+  });
+
+  effect(() => {
+    if (!live()) resetAI();
   });
 
   // SignalR drives updates; the timer is only a safety net (and the only
@@ -647,7 +661,7 @@ function App() {
   effect(() => {
     const offEscape = keymap.bind("escape", () => {
       if (!panelOpen) return;
-      if (view() === "chat") backToList();
+      if (view() !== "list") backToList();
       else hidePanel();
     });
 
@@ -706,7 +720,7 @@ function App() {
 }
 
 function jump(index: number): void {
-  if (!panelOpen || view() === "chat") return;
+  if (!panelOpen || view() !== "list") return;
   const channel = channelAt(index);
   if (channel) openChannel(channel.id);
 }

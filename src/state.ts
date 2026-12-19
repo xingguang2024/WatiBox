@@ -9,7 +9,7 @@ import type { TemplateSummary } from "./templates";
 
 export const channels = signal<Channel[]>(seed());
 export const selectedId = signal<string | null>(null);
-export const view = signal<"list" | "chat">("list");
+export const view = signal<"list" | "chat" | "ai">("list");
 export const draft = signal("");
 /** False while the panel shows demo data instead of a Wati session. */
 export const live = signal(false);

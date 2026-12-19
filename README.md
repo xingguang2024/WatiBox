@@ -23,6 +23,9 @@ nsh package --target macos
   handed to the strip, cover-cropped into the circle); the initials are the fallback until it lands.
 - **Panel**: 392×560, drag anywhere on the header, fades in from the tray and out on blur.
 - **List**: 6 filter segments with counts, a search field, stacked avatar rail, load-more, all with hover/press motion.
+- **Wati AI** stays pinned below search. Open it while signed in to ask a question, follow up in the same
+  thread, stop a reply or start a new chat. The assistant uses the Ask Wati service and stays separate
+  from customer messages, inbox counts and ticket actions. See [the integration notes](docs/PROGRESS.md#wati-ai).
 - **Chat**: text, files (picker or drag a file onto the thread — press one to open it, right-click for Finder),
   photos with a lightbox, voice notes that play (the bundle declares `NSMicrophoneUsageDescription`, and the
   first press raises the grant prompt), WhatsApp templates rendered with header/body/footer/buttons/carousel,

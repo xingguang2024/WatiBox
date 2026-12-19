@@ -679,7 +679,7 @@ function expired(owner: Session): Error {
   return new Error(t("err.expired"));
 }
 
-async function withAuth<T>(fn: () => Promise<T>): Promise<T> {
+export async function withAuth<T>(fn: () => Promise<T>, service: "inbox" | "ai" = "inbox"): Promise<T> {
   const owner = api.currentSession();
   requireOwner(owner);
   if (isRefreshDue(owner)) await renew(owner);
@@ -703,7 +703,7 @@ async function withAuth<T>(fn: () => Promise<T>): Promise<T> {
     return result;
   } catch (error) {
     requireOwner(owner);
-    if (error instanceof UnauthorizedError && owner.token === retried) throw expired(owner);
+    if (service === "inbox" && error instanceof UnauthorizedError && owner.token === retried) throw expired(owner);
     throw error;
   }
 }

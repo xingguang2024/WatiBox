@@ -22,6 +22,20 @@ export const LANGUAGES: { id: Lang; label: string }[] = [
 
 /** English first: it is the default and the fallback for every other locale. */
 export const en = {
+  // Wati AI
+  "ai.ask": "Ask Wati AI…",
+  "ai.new": "New chat",
+  "ai.working": "Working…",
+  "ai.welcome": "How can I help you today?",
+  "ai.login": "Sign in through Settings to use Wati AI.",
+  "ai.unavailable": "Couldn’t reach Wati AI. Try again.",
+  "ai.denied": "Wati AI is unavailable for this account.",
+  "ai.interrupted": "Connection lost before the reply finished.",
+  "ai.stopped": "Reply stopped.",
+  "ai.unsupported": "Open Wati AI on the web to view this reply.",
+  "ai.expired": "Your session expired. Sign in again.",
+  "ai.limit": "You’ve reached your Wati AI usage limit.",
+
   // window chrome
   "app.search": "Search chats",
   "app.noMatch": "No chats match",
