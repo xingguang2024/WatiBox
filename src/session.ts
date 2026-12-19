@@ -3,7 +3,7 @@
 // The profile JSON pasted from the web app carries the token; the API host is
 // not in it (the profile's `frontEndUrl` is the browser app), so it is derived
 // from that host and can be edited in the connect sheet. Note: `Storage` is a
-// plain key-value store — a Keychain-backed nshm is still the plan (PRD §12).
+// plain key-value store — shared by launch and renewal.
 
 import { t } from "./i18n";
 import { Storage } from "nsh";
@@ -22,8 +22,9 @@ export interface Session {
   /** When `token` was issued (epoch seconds), as the web app records it, so
    * the refresh lead can be half the lifetime rather than a fixed guess. */
   tokenIssuedAt?: number;
-  /** When `token` expires (epoch seconds). */
+  /** When `token` expires (epoch milliseconds). */
   expiresAt?: number;
+  lastRefreshAt?: number;
   savedAt: number;
 }
 
@@ -69,6 +70,31 @@ export function deriveApiHost(frontEndUrl: string | undefined): string {
   }
 }
 
+/** Unverified claims are only scheduling hints. The server validates credentials. */
+function jwtTimes(token: string): { iat?: number; exp?: number } {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return {};
+    const raw = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const claims = JSON.parse(atob(raw + "=".repeat((4 - raw.length % 4) % 4)));
+    return {
+      iat: typeof claims.iat === "number" ? claims.iat : undefined,
+      exp: typeof claims.exp === "number" ? claims.exp : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+export function withTokenTimes(session: Session): Session {
+  const { iat, exp } = jwtTimes(session.token);
+  return {
+    ...session,
+    tokenIssuedAt: session.tokenIssuedAt ?? iat,
+    expiresAt: session.expiresAt ?? (exp === undefined ? undefined : exp * 1000),
+  };
+}
+
 /** Parses the profile JSON pasted from the web app. Throws with a readable message. */
 export function parseProfile(text: string, hostOverride?: string): Session {
   let data: ProfileLike;
@@ -96,7 +122,7 @@ export function parseProfile(text: string, hostOverride?: string): Session {
   // which is what `isTokenRefreshDue` measures the half-life from.
   const tokenIssuedAt = data.tokenIssuedAt ?? (data.idTokenClaims?.iat ? data.idTokenClaims.iat : undefined);
 
-  return {
+  return withTokenTimes({
     host: host.replace(/\/+$/, ""),
     tenantId,
     token,
@@ -105,7 +131,7 @@ export function parseProfile(text: string, hostOverride?: string): Session {
     tokenIssuedAt,
     expiresAt,
     savedAt: Date.now(),
-  };
+  });
 }
 
 export async function loadSession(): Promise<Session | null> {
@@ -116,7 +142,7 @@ export async function loadSession(): Promise<Session | null> {
     if (!parsed.token || !parsed.tenantId) return null;
     // A session saved before host normalisation may still carry `/<tenant>`.
     const host = normalizeHost(parsed.host);
-    return host ? { ...parsed, host } : null;
+    return host ? withTokenTimes({ ...parsed, host }) : null;
   } catch {
     return null;
   }
@@ -134,24 +160,14 @@ export function isExpired(session: Session, skewMs = 60_000): boolean {
   return session.expiresAt !== undefined && Date.now() > session.expiresAt - skewMs;
 }
 
-/**
- * Whether the token should be refreshed now, the way the web app's
- * `isTokenRefreshDue` decides: renenew when half the lifetime has passed or
- * five minutes remain, whichever comes first. `tokenIssuedAt` is in seconds
- * (as the web app stamps it), `expiresAt` here is in milliseconds.
- */
+/** The web lead is capped at half the lifetime for short-lived tokens. */
+export function nextRefreshAt(session: Session): number {
+  const { expiresAt, tokenIssuedAt } = session;
+  if (expiresAt === undefined) return (session.lastRefreshAt ?? session.savedAt) + 15 * 60_000;
+  const lifetime = tokenIssuedAt === undefined ? Infinity : expiresAt - tokenIssuedAt * 1000;
+  return expiresAt - Math.min(Math.max(0, lifetime / 2), 5 * 60_000);
+}
+
 export function isRefreshDue(session: Session | null): boolean {
-  if (!session) return false;
-  const expiresAt = session.expiresAt;
-  if (expiresAt === undefined) return false;
-  const issuedAt = session.tokenIssuedAt;
-  if (issuedAt === undefined) {
-    // No issue stamp (a pasted profile without one): fall back to the fixed
-    // five-minute lead instead of guessing a lifetime.
-    return Date.now() >= expiresAt - 5 * 60_000;
-  }
-  const lifetimeMs = expiresAt - issuedAt * 1000;
-  if (lifetimeMs <= 0) return Date.now() >= expiresAt;
-  const leadMs = Math.min(lifetimeMs / 2, 5 * 60_000);
-  return Date.now() >= expiresAt - leadMs;
+  return !!session && Date.now() >= nextRefreshAt(session);
 }

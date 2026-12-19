@@ -110,7 +110,9 @@ function open(): void {
   buffer = "";
   handshaking = false;
 
+  // An old socket can finish closing after a token rotation has opened its replacement.
   ws.onopen = () => {
+    if (ws !== socket) return;
     send({ protocol: "json", version: 1 });
     handshaking = true;
     retry = 0;
@@ -119,13 +121,17 @@ function open(): void {
   };
 
   ws.onmessage = (event: { data: unknown }) => {
-    if (typeof event.data !== "string") return;
+    if (ws !== socket || typeof event.data !== "string") return;
     const split = splitFrames(event.data, buffer);
     buffer = split.rest;
-    for (const frame of split.frames) handleFrame(frame);
+    for (const frame of split.frames) {
+      if (ws !== socket) break;
+      handleFrame(frame);
+    }
   };
 
   ws.onclose = (event: { code?: number; reason?: string }) => {
+    if (ws !== socket) return;
     const wasHandshaking = handshaking;
     handshaking = false;
     signalrConnected.set(false);

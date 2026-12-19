@@ -100,7 +100,7 @@
 
 ### 严重
 
-1. **`refreshToken` 无超时、无单飞，且打错了端点**：六个并发 401 触发六次刷新；更重要的是它用**已过期的 access token** 去调租户的 `/refreshToken`——那个端点只在 token 活着时才肯换发，于是在真正需要续期时必然 401。→ 改走前端同款的 OIDC `refresh_token` grant（`{authority}/api/oauth/token`，`doTokenRefresh` 在 wati-frontend-app），新旧 token 一起轮换回写；没有 refresh 材料（只粘贴了 access token）时回退到租户端点。加 15s 超时 + 单飞锁；结果三态：`rejected`（OAuth 错误，会话结束 → `sessionLost`）/ `transient`（超时、5xx，退避重试，不登出）/ `ok`。另外加后台主动续期（`renewIfDue`，60s 检查，寿命过半或剩 5 分钟时触发）——等到 401 再刷已经晚了。
+1. **`refreshToken` 无超时、无单飞，且打错了端点**：六个并发 401 触发六次刷新；更重要的是它用**已过期的 access token** 去调租户的 `/refreshToken`——那个端点只在 token 活着时才肯换发，于是在真正需要续期时必然 401。→ 改走前端同款的 OIDC `refresh_token` grant（`{authority}/api/oauth/token`，`doTokenRefresh` 在 wati-frontend-app），新旧 token 一起轮换回写；没有 refresh 材料（只粘贴了 access token）时回退到租户端点。加 15s 超时 + 单飞锁；结果三态：`rejected`（OIDC `invalid_grant` 或租户续期 401，会话结束 → `sessionLost`）/ `transient`（超时、5xx，退避重试，不登出）/ `ok`。另外加后台主动续期（`renewIfDue`，60s 检查，提前量取有效期的一半与 5 分钟中的较小值）——等到 401 再刷已经晚了。
 2. **`refreshList` 空结果冻结**：服务端返回空就跳过更新，幽灵会话永不消失。→ 改用服务端 `unavailableConversationCount` 判定门控，真正的空页就清空。
 3. **列表/搜索竞态**：慢请求期间切换筛选，旧响应覆盖新列表；搜索每次按键发请求。→ `listSeq` 请求序号 + `AbortController`，`runSearch` 200ms 防抖。
 4. **SignalR 盲目重连**：握手失败、关闭帧、401 一律指数退避重试。→ `classifyFrame` 区分 type 3/7；认证失败走 `onAuthLost`（刷新或登出），`allowReconnect:false` 不再重连；握手 `{}` 到达才算 connected。
@@ -178,3 +178,10 @@
 3. **真实头像**：列表和菜单栏一起换，视觉提升最大。
 4. **语音转码**：让语音真的成为语音条。
 5. **快捷回复填草稿的自动化**：要么等引擎，要么把输入框换成可控组件。
+
+### 凭证续期与唤醒
+
+- Profile 和已存会话缺少时间时，从 JWT 补读 `iat`、`exp`，只用于调度。无法判断到期时间时，从导入或上次成功刷新起每 15 分钟尝试一次。系统唤醒后立即检查。
+- 有 `refreshToken` 时只用 OIDC。遇到临时错误，分别等待 1 秒和 3 秒重试，三次失败后暂停 30 秒。只有 access token 时使用租户端点，已失效的凭证仍需重新导入。
+- 同一会话的并发请求共享刷新任务。换账号后丢弃旧响应。REST、定时器和 SignalR 续期后同步连接，旧 socket 的回调不影响新连接。
+- 设置页显示有效期、上次成功时间、预计下次续期时间和错误状态。多个客户端仍可能轮换同一个 refresh token，桌面端无法同步浏览器后来取得的凭证。

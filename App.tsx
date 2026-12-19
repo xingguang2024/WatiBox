@@ -1,4 +1,4 @@
-import { colorScheme, effect, ErrorBoundary, keymap, mount, Scroll, signal, Text, View } from "nsh";
+import { colorScheme, effect, ErrorBoundary, keymap, mount, Scroll, signal, Text, View, wakeCount } from "nsh";
 import { Application, displays, GlobalShortcut, isAvailable, Menu, Window } from "nsh/desktop";
 import type { WindowRef } from "nsh/desktop";
 import { sessionLost } from "./src/api";
@@ -492,7 +492,7 @@ function App() {
     const reason = sessionLost();
     if (!reason) return;
     log.warn("session", "session lost", reason);
-    if (live()) disconnect();
+    disconnect(true);
     sheetReason.set(reason);
     sheet.set(true);
     showPanel(null);
@@ -510,19 +510,16 @@ function App() {
     return () => clearInterval(id);
   });
 
-  // Renew the access token before it dies, the way the web app does
-  // (`useBackgroundTokenRefresh`): a check a minute, and a refresh once half
-  // the lifetime has passed or five minutes remain. Waiting for a 401 is too
-  // late — by then the panel has already failed requests, and a refresh
-  // token rotated by another surface is gone.
+  // macOS can wake with no lifecycle change. Check immediately on each wake.
   effect(() => {
     if (!live()) return;
+    const wakes = wakeCount();
     const check = () => {
       void renewIfDue().catch((error) => log.debug("session", "background renew failed", error));
     };
     // A random first offset, so panels sharing an expiry do not renew on the
     // same tick (the web app does the same across tabs).
-    const offset = Math.floor(Math.random() * 60_000);
+    const offset = wakes > 0 ? 0 : Math.floor(Math.random() * 60_000);
     const first = setTimeout(check, offset);
     const id = setInterval(check, 60_000);
     return () => {

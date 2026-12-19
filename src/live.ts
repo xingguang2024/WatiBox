@@ -669,33 +669,41 @@ function str(value: unknown): string {
   return typeof value === "string" ? value : typeof value === "number" && Number.isFinite(value) ? String(value) : "";
 }
 
-async function withAuth<T>(fn: () => Promise<T>): Promise<T> {
-  let first: unknown;
-  try {
-    await api.ensureFresh();
-    return await fn();
-  } catch (error) {
-    first = error;
-  }
-  if (!(first instanceof UnauthorizedError)) throw first;
+function requireOwner(owner: Session | null): asserts owner is Session {
+  if (!owner || api.currentSession() !== owner) throw new AbortedError();
+}
 
-  // One refresh for every request that got the same 401 (api single-flights it).
-  const outcome = await api.refreshSession();
-  if (outcome === "rejected") {
-    // The refresh token itself is dead: the panel goes back to demo data and
-    // says why. A transient failure (offline, 5xx) is not that: the retry of
-    // `fn` below will say so in its own error, and the session stays.
-    api.sessionLost.set(t("err.expired"));
-    throw new Error(t("err.expired"));
-  }
-  if (outcome !== "ok") throw first;
+function expired(owner: Session): Error {
+  requireOwner(owner);
+  api.sessionLost.set(t("err.expired"));
+  return new Error(t("err.expired"));
+}
+
+async function withAuth<T>(fn: () => Promise<T>): Promise<T> {
+  const owner = api.currentSession();
+  requireOwner(owner);
+  if (isRefreshDue(owner)) await renew(owner);
+  requireOwner(owner);
+  const sent = owner.token;
   try {
-    return await fn();
+    const result = await fn();
+    requireOwner(owner);
+    return result;
   } catch (error) {
-    if (error instanceof UnauthorizedError) {
-      api.sessionLost.set(t("err.expired"));
-      throw new Error(t("err.expired"));
-    }
+    requireOwner(owner);
+    if (!(error instanceof UnauthorizedError)) throw error;
+    // Another caller may have finished renewing while this request was in flight.
+    if (owner.token === sent && !(await renew(owner))) throw error;
+  }
+  requireOwner(owner);
+  const retried = owner.token;
+  try {
+    const result = await fn();
+    requireOwner(owner);
+    return result;
+  } catch (error) {
+    requireOwner(owner);
+    if (error instanceof UnauthorizedError && owner.token === retried) throw expired(owner);
     throw error;
   }
 }
@@ -748,46 +756,53 @@ function markDirty(args: unknown[]): void {
   }, 600);
 }
 
-/** The hub refused the token: refresh and reconnect, or end the session. */
-async function onAuthLost(): Promise<void> {
-  const outcome = await api.refreshSession();
-  const session = api.currentSession();
-  if (outcome === "ok" && session) {
-    startSignalR({ host: session.host, tenantId: session.tenantId, token: session.token }, onAuthLost);
-    return;
-  }
-  if (outcome === "transient") {
-    // The IdP did not answer: the session is not over, the hub comes back
-    // with the next reconnect attempt (which refreshes again first).
-    stopSignalR();
-    return;
-  }
-  // No way back: the same path a REST 401 takes, so the panel does not sit
-  // on a dead hub pretending to be connected.
+let hubToken: string | undefined;
+let hubRetry: number | undefined;
+
+function stopHub(): void {
+  if (hubRetry !== undefined) clearTimeout(hubRetry);
+  hubRetry = undefined;
+  hubToken = undefined;
   stopSignalR();
-  api.sessionLost.set(t("err.expired"));
 }
 
-/**
- * Renews the access token ahead of its expiry, when one is due. Called on a
- * minute tick by the panel (the web app's `useBackgroundTokenRefresh`):
- * waiting for a 401 is too late — by then requests have already failed, and
- * a refresh token rotated by another surface is gone for good.
- */
-export async function renewIfDue(): Promise<void> {
-  const session = api.currentSession();
-  if (!liveMode() || !session || !isRefreshDue(session)) return;
-  const outcome = await api.refreshSession();
-  if (outcome === "ok") {
-    // The hub holds the old token in its URL; re-open it on the new one. A
-    // transient failure leaves the working connection alone — its token has
-    // not expired yet, which is the point of renewing ahead of time.
-    const next = api.currentSession();
-    if (next) startSignalR({ host: next.host, tenantId: next.tenantId, token: next.token }, onAuthLost);
-  } else if (outcome === "rejected") {
-    stopSignalR();
-    api.sessionLost.set(t("err.expired"));
+function syncHub(owner: Session): void {
+  if (!liveMode() || owner !== api.currentSession() || hubToken === owner.token) return;
+  stopHub();
+  const { host, tenantId, token } = owner;
+  hubToken = token;
+  startSignalR({ host, tenantId, token }, () => {
+    if (owner !== api.currentSession() || hubToken !== token) return;
+    hubToken = undefined;
+    void recoverHub(owner);
+  });
+}
+
+async function recoverHub(owner: Session): Promise<void> {
+  if (!liveMode() || owner !== api.currentSession()) return;
+  try {
+    if (await renew(owner)) return;
+    if (owner === api.currentSession() && hubToken === undefined) {
+      hubRetry = setTimeout(() => void recoverHub(owner), 30_000);
+    }
+  } catch (error) {
+    log.debug("session", "hub renewal stopped", error);
   }
+}
+
+async function renew(owner: Session): Promise<boolean> {
+  requireOwner(owner);
+  const outcome = await api.refreshSession();
+  requireOwner(owner);
+  if (outcome === "rejected") throw expired(owner);
+  if (outcome !== "ok") return false;
+  syncHub(owner);
+  return true;
+}
+
+export async function renewIfDue(): Promise<void> {
+  const owner = api.currentSession();
+  if (liveMode() && owner && isRefreshDue(owner)) await renew(owner);
 }
 
 function subscribe(): void {
@@ -810,6 +825,7 @@ function resetSessionState(): void {
 }
 
 export async function connect(session: Session): Promise<number | null> {
+  if (liveMode()) disconnect();
   resetSessionState();
   api.setSession(session);
 
@@ -818,6 +834,8 @@ export async function connect(session: Session): Promise<number | null> {
   // list arrives behind it; the panel shows that it is loading.
   try {
     await withAuth(() => api.getProfile());
+    await api.persistSession(session);
+    requireOwner(session);
   } catch (error) {
     log.warn("session", "connect failed", error);
     throw error;
@@ -831,7 +849,7 @@ export async function connect(session: Session): Promise<number | null> {
   backToList();
   liveMode.set(true);
   subscribe();
-  startSignalR({ host: session.host, tenantId: session.tenantId, token: session.token }, onAuthLost);
+  syncHub(session);
   log.info("session", "connected", session.tenantId);
 
   void loadFirstPage();
@@ -1247,12 +1265,12 @@ export async function assignCurrent(agentId: string, name: string): Promise<void
   patchChannel(channel.id, (c) => ({ ...c, assigneeName: name }));
 }
 
-export function disconnect(): void {
-  stopSignalR();
+export function disconnect(keepFailure = false): void {
+  stopHub();
   cancelList();
   clearSearch();
   resetSessionState();
-  api.setSession(null);
+  api.setSession(null, keepFailure);
   liveMode.set(false);
   selectedId.set(null);
   backToList();

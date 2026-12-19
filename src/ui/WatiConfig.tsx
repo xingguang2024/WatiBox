@@ -1,9 +1,9 @@
 import { Clipboard, effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { HttpError } from "../api";
-import { t } from "../i18n";
+import { HttpError, sessionStatus } from "../api";
+import { dateLabel, t } from "../i18n";
 import { connect, disconnect } from "../live";
-import { loadSession, parseProfile, saveSession, type Session } from "../session";
+import { loadSession, nextRefreshAt, parseProfile, saveSession, type Session } from "../session";
 import { live } from "../state";
 import { palette } from "../theme";
 
@@ -13,16 +13,38 @@ const json = signal("");
 const host = signal("https://mt-dev-inbox-server.watiapp.io");
 const saved = signal<Session | null>(null);
 
-/** `100011 · valid until 16:56`: what the app thinks it is about to use. */
+function timestamp(ms?: number): string {
+  if (!ms || !Number.isFinite(ms)) return "—";
+  const at = new Date(ms);
+  return `${dateLabel(at)} ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+}
+
 function sessionLine(session: Session): string {
-  const at = session.expiresAt ? new Date(session.expiresAt) : null;
-  const clock = at
-    ? `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`
-    : "";
-  const state = at
-    ? `${Date.now() > (session.expiresAt ?? 0) ? t("settings.expired") : t("settings.validUntil")} ${clock}`
-    : "";
-  return [session.tenantId, session.host.replace(/^https:\/\//, ""), state].filter(Boolean).join(" · ");
+  const expiry = session.expiresAt && Date.now() >= session.expiresAt
+    ? t("settings.expired")
+    : t("settings.validUntil");
+  return [session.tenantId, session.host.replace(/^https:\/\//, ""), `${expiry} ${timestamp(session.expiresAt)}`].join(" · ");
+}
+
+function savedDetails(stored: Session): string {
+  const status = sessionStatus();
+  const matches = status?.session.tenantId === stored.tenantId && status.session.host === stored.host;
+  const session = matches ? status.session : stored;
+  const failure = matches ? status.failure : undefined;
+  const next = failure === "rejected" ? undefined
+    : matches && status.retryAt ? status.retryAt : nextRefreshAt(session);
+  const lines = [
+    `${t("settings.savedSession")}: ${sessionLine(session)}`,
+    `${t("settings.lastRefresh")}: ${timestamp(session.lastRefreshAt)}`,
+    `${t("settings.nextRefresh")}: ${timestamp(next)}`,
+  ];
+  if (failure === "transient") {
+    const reason = status?.httpStatus ? `HTTP ${status.httpStatus}` : t("settings.refreshNetwork");
+    lines.push(`${t("settings.refreshTransient")} (${reason})`);
+  }
+  if (failure === "rejected") lines.push(t("settings.refreshRejected"));
+  if (failure === "storage") lines.push(t("settings.refreshStorage"));
+  return lines.join("\n");
 }
 
 /** The Wati half of the settings sheet: paste the profile JSON, pick a host. */
@@ -57,11 +79,12 @@ export function WatiConfig(props: { onDone: () => void }) {
     let session: Session | null = null;
     try {
       const text = json().trim();
-      session = text ? parseProfile(text, host()) : saved();
+      session = text ? parseProfile(text, host()) : await loadSession();
       if (!session) throw new Error(t("settings.noProfile"));
 
-      await saveSession(session);
       const count = await connect(session);
+      json.set("");
+      saved.set(session);
       if (count === 0) error.set(t("settings.noConversations"));
       else props.onDone();
     } catch (e) {
@@ -125,9 +148,7 @@ export function WatiConfig(props: { onDone: () => void }) {
       </View>
 
       {saved() ? (
-        <Text style={{ fontSize: 9.5, color: p.faint }}>
-          {`${t("settings.savedSession")}: ${sessionLine(saved()!)}`}
-        </Text>
+        <Text style={{ fontSize: 9.5, lineHeight: 14, color: p.sub }}>{savedDetails(saved()!)}</Text>
       ) : null}
 
       <View

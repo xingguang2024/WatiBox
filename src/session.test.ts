@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { deriveApiHost, isRefreshDue, normalizeHost, parseProfile } from "./session";
+import { deriveApiHost, isRefreshDue, nextRefreshAt, normalizeHost, parseProfile } from "./session";
 
 test("the API host is the web host one -server away", () => {
   expect(deriveApiHost("https://live-mt.wati.io/308155")).toBe("https://live-mt-server.wati.io");
@@ -54,9 +54,23 @@ test("a refresh is due at half the lifetime, or five minutes out", () => {
     expect(isRefreshDue({ ...hour, tokenIssuedAt: undefined })).toBe(true);
     t = 3_600_000 - 6 * 60_000;
     expect(isRefreshDue({ ...hour, tokenIssuedAt: undefined })).toBe(false);
-    // No expiry at all: never due.
-    expect(isRefreshDue({ ...hour, expiresAt: undefined })).toBe(false);
+    // Opaque credentials use their own fifteen-minute schedule.
+    expect(isRefreshDue({ ...hour, expiresAt: undefined })).toBe(true);
   } finally {
     Date.now = now;
   }
+});
+
+test("JWT timestamps fill in missing profile lifetime without overriding explicit values", () => {
+  const profile = { tenantId: "1", token: "x.eyJpYXQiOjEwMDAsImV4cCI6NDYwMH0.x" };
+  const session = parseProfile(JSON.stringify(profile), "https://example.com");
+  expect(session.tokenIssuedAt).toBe(1000);
+  expect(session.expiresAt).toBe(4600000);
+  expect(parseProfile(JSON.stringify({ ...profile, tokenExpiresAt: 5000 }), session.host).expiresAt).toBe(5000000);
+});
+
+test("opaque tokens renew every fifteen minutes from import or the last rotation", () => {
+  const session = parseProfile('{"tenantId":"1","token":"opaque"}', "https://example.com");
+  expect(nextRefreshAt(session)).toBe(session.savedAt + 900000);
+  expect(nextRefreshAt({ ...session, lastRefreshAt: 1000000 })).toBe(1900000);
 });

@@ -180,6 +180,12 @@ export const en = {
   "settings.savedSession": "Saved session",
   "settings.expired": "expired",
   "settings.validUntil": "valid until",
+  "settings.lastRefresh": "Last successful refresh",
+  "settings.nextRefresh": "Next refresh (est.)",
+  "settings.refreshNetwork": "network error",
+  "settings.refreshTransient": "Temporary refresh failure",
+  "settings.refreshRejected": "Refresh rejected. Paste a new profile.",
+  "settings.refreshStorage": "Could not save the refreshed session",
   "settings.httpFailed": "Request failed (HTTP ",
 
   // session / transport
