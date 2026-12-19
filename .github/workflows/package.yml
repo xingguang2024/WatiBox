@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: package-${{ github.ref }}
@@ -26,12 +26,16 @@ concurrency:
 
 jobs:
   macos:
-    name: macOS
+    name: Build macOS
+    outputs:
+      zip: ${{ steps.zip.outputs.zip }}
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-latest' }}
     timeout-minutes: 45
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -50,12 +54,12 @@ jobs:
       - name: Install nsh
         run: |
           set -euo pipefail
-          NSH_VERSION=v0.10.0 curl -fsSL https://nsh.dev/install.sh | sh
+          curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.10.0 sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
 
       - name: Toolchain versions
         run: |
-          nsh --version
+          nsh --version | grep -E '^nsh 0\.10\.0( |$)'
           uname -m
           rustc -vV
           cargo -V
@@ -102,16 +106,96 @@ jobs:
           echo "zip=$NAME" >> "$GITHUB_OUTPUT"
           du -sh "$APP" "$NAME"
 
-      - name: Upload the build
-        uses: actions/upload-artifact@v4
+      - name: Upload build for signing or PR review
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: WatiBox-macos
+          name: WatiBox-macos-unsigned
           path: ${{ steps.zip.outputs.zip }}
           if-no-files-found: error
+          retention-days: 3
 
-      - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+  sign:
+    name: Sign with Apple Development
+    needs: macos
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    environment: watibox-development
+    runs-on: macos-latest
+    timeout-minutes: 10
+    env:
+      ZIP: ${{ needs.macos.outputs.zip }}
+    steps:
+      # No checkout or project build scripts on the runner holding the private key.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          files: ${{ steps.zip.outputs.zip }}
+          name: WatiBox-macos-unsigned
+
+      - name: Unpack and check the app
+        run: |
+          set -euo pipefail
+          ditto -x -k "$ZIP" unpacked
+          test "$(plutil -extract CFBundleIdentifier raw unpacked/WatiBox.app/Contents/Info.plist)" = com.watibox.app
+
+      - name: Import temporary signing identity and sign
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_DEVELOPMENT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPMENT_P12_PASSWORD }}
+          SIGN_ID: ${{ vars.APPLE_DEVELOPMENT_SHA1 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${CERTIFICATE:?Missing P12}" "${CERT_PASSWORD:?Missing P12 passphrase}" "${SIGN_ID:?Missing certificate fingerprint}"
+          [[ "$SIGN_ID" =~ ^[0-9A-F]{40}$ ]]
+          KEYCHAIN="$RUNNER_TEMP/watibox.keychain-db"
+          P12="$RUNNER_TEMP/watibox.p12"
+          trap 'rm -f "$P12"; security delete-keychain "$KEYCHAIN" >/dev/null 2>&1 || true' EXIT
+          KEY_PASSWORD=$(openssl rand -hex 32)
+          echo "::add-mask::$KEY_PASSWORD"
+          printf '%s' "$CERTIFICATE" | base64 -D > "$P12"
+          unset CERTIFICATE
+          security create-keychain -p "$KEY_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEY_PASSWORD" "$KEYCHAIN"
+          security import "$P12" -k "$KEYCHAIN" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          rm -f "$P12"
+          unset CERT_PASSWORD
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEY_PASSWORD" "$KEYCHAIN" >/dev/null
+          security find-identity -v -p codesigning "$KEYCHAIN" | grep -F "${SIGN_ID} \"Apple Development:" >/dev/null
+          codesign --force --sign "$SIGN_ID" --keychain "$KEYCHAIN" --timestamp=none unpacked/WatiBox.app
+
+      - name: Verify signature and rebuild zip
+        env:
+          SIGN_ID: ${{ vars.APPLE_DEVELOPMENT_SHA1 }}
+        run: |
+          set -euo pipefail
+          APP=unpacked/WatiBox.app
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -d --extract-certificates="$RUNNER_TEMP/leaf" "$APP"
+          test "$(shasum -a 1 "$RUNNER_TEMP/leaf0" | awk '{print toupper($1)}')" = "$SIGN_ID"
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep -Fx 'Identifier=com.watibox.app'
+          mkdir signed
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "signed/$ZIP"
+          ditto -x -k "signed/$ZIP" verify
+          codesign --verify --deep --strict verify/WatiBox.app
+
+      - name: Upload signed development build
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: WatiBox-macos
+          path: signed/${{ needs.macos.outputs.zip }}
+          if-no-files-found: error
+
+  release:
+    needs: [macos, sign]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: WatiBox-macos
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          files: ${{ needs.macos.outputs.zip }}
+          fail_on_unmatched_files: true
           generate_release_notes: true

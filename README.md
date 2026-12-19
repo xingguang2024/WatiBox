@@ -44,25 +44,28 @@ Windows/Android sizes from the same file.
 
 ## Releasing
 
-`.github/workflows/package.yml` runs on `v*` tags, pull requests and manual dispatches: it builds the `.app`, attaches
-it to the run, and a tag also publishes a GitHub Release with the zip. A plain push to `main` does not trigger it — start
-it from Actions → Package → Run workflow when a build from `main` is needed.
+The Package workflow runs `nsh check` and `nsh package --target macos` with nsh 0.10.0.
+The binary matches the build runner’s architecture. Set `MACOS_RUNNER` to override `macos-latest`
+for compilation. Tests remain local while CI test execution is disabled.
 
-```sh
-git tag v0.1.0 && git push origin v0.1.0
-```
+| Trigger | Output |
+| --- | --- |
+| Pull request or manual dispatch outside `main` | `WatiBox-macos-unsigned` for review, retained for three days |
+| Actions → Package → Run workflow on `main` | Apple Development signed `WatiBox-macos` artifact |
+| Push a `v*` tag | Signed artifact and GitHub Release with the verified zip |
+| Ordinary push to `main` | No build |
 
-The workflow pins `nsh` (its lock and `nsh-core` are for 0.9.0) and runs `nsh check`, the test suite, then
-`nsh package --target macos` — no `--arch`, so the package matches the runner's own processor.
+The signing job runs on a separate GitHub-hosted Mac without checking out source. The
+`watibox-development` environment allows the `main` branch and `v*` tags. Keep write access to
+these refs restricted. Store a single encrypted Apple Development identity in its environment secrets
+`APPLE_DEVELOPMENT_P12_BASE64` (base64-encoded P12) and `APPLE_DEVELOPMENT_P12_PASSWORD`.
+Set the environment variable `APPLE_DEVELOPMENT_SHA1` to the matching 40-character uppercase
+fingerprint from `security find-identity -v -p codesigning`. Rotate all three together on renewal.
+The job removes the temporary keychain after signing and verifies the certificate, bundle ID and
+archive signature before upload. A signing failure blocks the release.
 
-`runs-on` is `macos-latest` unless the repository sets a `MACOS_RUNNER` variable: hosted image names differ per account
-and plan, and a label the account does not offer fails the job before any step runs
-(`The configuration 'macos-14-arm64-us-default' is not supported`). Set it under Settings → Secrets and variables →
-Actions → Variables when the runner fleet has its own names.
-
-The app is ad-hoc signed: it runs on the machine that built it and is stopped by Gatekeeper elsewhere. For distribution
-pass `--sign "Developer ID Application: …"` (Hardened Runtime and a secure timestamp come with it) and notarize; for one
-binary on both processors add `rustup target add x86_64-apple-darwin` and `--arch universal`.
+Apple Development builds are for development testing. Public distribution outside the Mac App Store
+requires Developer ID Application signing and Apple notarization for normal Gatekeeper acceptance.
 
 ## Layout
 
